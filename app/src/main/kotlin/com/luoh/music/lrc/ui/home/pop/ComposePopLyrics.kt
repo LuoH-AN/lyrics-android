@@ -31,13 +31,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -294,7 +297,7 @@ private fun PopSentenceContent(scenes: PopScenes, builder: PopSceneBuilder, posi
     connectCamera: Boolean = false) {
     val density = LocalDensity.current
     val densityPx = density.density
-    val hardwareAccelerated = LocalView.current.isHardwareAccelerated
+    val opticalLayer = rememberGraphicsLayer()
     val classic = style.sizingMode == "classic"
     val translationStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = (appearance.translationSize * composition.captionScale).sp,
         lineHeight = (appearance.translationSize * composition.captionScale * 1.4f).sp, color = foreground.copy(alpha = .75f),
@@ -339,10 +342,22 @@ private fun PopSentenceContent(scenes: PopScenes, builder: PopSceneBuilder, posi
             TransformOrigin(.5f, composition.bodyHeight * composition.anchor / size.height.coerceAtLeast(1f))
             else TransformOrigin.Center
         alpha = pose.alpha
+    }.drawWithContent {
+        val fraction = if (durationMs > 0) ((position.value - startMs).toFloat() / durationMs).coerceIn(0f, 1f) else 1f
         val blurDp = if (allowMotion && durationMs > 0) {
             popTransitionBlurDp(style.stageStyle, fraction, entering)
         } else 0f
-        renderEffect = if (hardwareAccelerated) popOpticalBlurEffect(blurDp, densityPx) else null
+        val effect = if (drawContext.canvas.nativeCanvas.isHardwareAccelerated &&
+            size.width >= 1f && size.height >= 1f) {
+            popOpticalBlurEffect(blurDp, densityPx)
+        } else null
+        if (effect != null) {
+            opticalLayer.renderEffect = effect
+            opticalLayer.record { this@drawWithContent.drawContent() }
+            drawLayer(opticalLayer)
+        } else {
+            drawContent()
+        }
     }.then(if (entering) Modifier else Modifier.clearAndSetSemantics {})) {
         if (classic) ClassicPopLyricCanvas(scenes, builder, position, style, allowMotion, foreground, activeColor,
             bloomTint, darkBackground,
