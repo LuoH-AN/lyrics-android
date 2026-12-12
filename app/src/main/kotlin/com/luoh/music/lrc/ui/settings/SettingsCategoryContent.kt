@@ -76,11 +76,18 @@ internal fun SettingsCategoryContent(
         }
     }
     CollapsingSettingsScaffold(title = title, onBack = onBack, floatingActionButton = {
-        if (canPreview && previewPinned) Surface(modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 24.dp),
-            shape = RoundedCornerShape(24.dp), tonalElevation = 4.dp, shadowElevation = 4.dp) {
+        if (canPreview && previewPinned) Surface(
+            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(24.dp),
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
+        ) {
             Column {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Text(context.getString(R.string.preview), style = MaterialTheme.typography.titleMedium)
                     TextButton(onClick = { previewPinned = false }) { Text(context.getString(R.string.collapse)) }
                 }
@@ -94,7 +101,7 @@ internal fun SettingsCategoryContent(
             "SYNC" -> LyricsSyncSettings(context, overlayPrefs, revision, onNavigate)
             "LYRICS" -> LyricsContentSettings(context, overlayPrefs, revision, onNavigate)
             "APPEARANCE" -> AppAppearanceSettings(context, appPrefs, revision)
-            "HOME" -> HomeAlignmentSettings(context, revision, previewPinned) { previewPinned = true }
+            "HOME" -> HomeAlignmentSettings(context, revision, previewPinned, onPinPreview = { previewPinned = true }, onNavigate = onNavigate)
             "MOTION" -> HomeMotionSettings(context, revision)
             "ABOUT" -> AboutSettings(context, onNavigate)
         }

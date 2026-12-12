@@ -7,7 +7,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -476,7 +475,6 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
             }
         },
     ) {
-        if (structured) LibraryStatus(context.getString(R.string.edit_cached_lyrics_message))
         SettingsGroup(context.getString(R.string.song_details), items = listOf({
             Column {
                 LibraryField(context.getString(R.string.song_title_required), title, { title = it }, loaded && !saving)
@@ -542,23 +540,6 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
                 },
             )
         } else {
-            if (editorView == EDITOR_VIEW_ALL && parsedWordLines.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable(enabled = loaded && !saving) {
-                        editorView = EDITOR_VIEW_WORDS
-                    },
-                ) {
-                    Text(
-                        text = context.getString(R.string.word_timing_summary_card, parsedWordLines.size),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
-                }
-            }
-
             if (editorView != EDITOR_VIEW_TRANSLATION) {
                 OutlinedTextField(
                     value = lyrics,

@@ -48,8 +48,13 @@ internal fun AboutSettings(context: Context, onNavigate: (ComposeRoute) -> Unit)
     val scope = rememberSettingsBusinessScope()
     SettingsGroup(title = context.getString(R.string.app), items = listOf(
         {
-            SettingsNavigationItem(if (updates.stable) context.getString(R.string.check_for_updates) else context.getString(R.string.nightly_builds),
-                if (updates.checking) context.getString(R.string.checking) else version, Icons.Default.Update, !updates.checking) {
+            SettingsNavigationItem(
+                title = if (updates.stable) context.getString(R.string.check_for_updates) else context.getString(R.string.nightly_builds),
+                summary = if (updates.checking) context.getString(R.string.checking) else version,
+                icon = Icons.Default.Update,
+                enabled = !updates.checking,
+                showChevron = true,
+            ) {
                 if (!updates.stable) {
                     settingsOpenUrl(context, UpdateChecker.NIGHTLY_BUILDS_URL)
                 } else {
@@ -63,15 +68,38 @@ internal fun AboutSettings(context: Context, onNavigate: (ComposeRoute) -> Unit)
                 }
             }
         },
-        { SettingsNavigationItem(context.getString(R.string.maintainer_luoh_an), icon = Icons.Default.Person) { settingsOpenUrl(context, "https://github.com/LuoH-AN") } },
-        { SettingsNavigationItem(context.getString(R.string.project_on_github), icon = Icons.Default.Link) { settingsOpenUrl(context, "https://github.com/LuoH-AN/lyrics-android") } },
-        { SettingsNavigationItem(context.getString(R.string.privacy), icon = Icons.Default.Lock) { onNavigate(ComposeRoute("privacy")) } },
+        {
+            SettingsNavigationItem(
+                title = context.getString(R.string.maintainer_luoh_an),
+                icon = Icons.Default.Person,
+                showChevron = true,
+            ) { settingsOpenUrl(context, "https://github.com/LuoH-AN") }
+        },
+        {
+            SettingsNavigationItem(
+                title = context.getString(R.string.project_on_github),
+                icon = Icons.Default.Link,
+                showChevron = true,
+            ) { settingsOpenUrl(context, "https://github.com/LuoH-AN/lyrics-android") }
+        },
+        {
+            SettingsNavigationItem(
+                title = context.getString(R.string.privacy),
+                icon = Icons.Default.Lock,
+                showChevron = true,
+            ) { onNavigate(ComposeRoute("privacy")) }
+        },
     ))
     SettingsGroup(title = context.getString(R.string.help_improve_the_app), items = listOf(
         { UsageAnalyticsSettings() },
     ))
     SettingsGroup(title = context.getString(R.string.storage), items = listOf({
-        SettingsNavigationItem(context.getString(R.string.clear_temporary_cache), context.getString(R.string.clear_temporary_cache_description), Icons.Default.Layers, !clearingCache) {
+        SettingsNavigationItem(
+            title = context.getString(R.string.clear_temporary_cache),
+            summary = context.getString(R.string.clear_temporary_cache_description),
+            icon = Icons.Default.Layers,
+            enabled = !clearingCache,
+        ) {
             clearingCache = true
             scope.launch {
                 try {

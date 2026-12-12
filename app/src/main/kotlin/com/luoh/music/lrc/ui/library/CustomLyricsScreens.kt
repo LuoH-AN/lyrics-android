@@ -57,7 +57,6 @@ internal fun CachedLibraryComposeScreen(onNavigate: (ComposeRoute) -> Unit, onBa
     }
 
     CollapsingSettingsLazyScaffold(title = context.getString(R.string.edit_cached_lyrics), onBack = onBack) {
-        item(key = "intro") { LibraryStatus(context.getString(R.string.cached_lyrics_intro)) }
         item(key = "search") { LibraryField(context.getString(R.string.search_by_song_or_artist), query, { query = it }) }
         if (filtered.isEmpty()) item(key = "empty") {
             LibraryStatus(

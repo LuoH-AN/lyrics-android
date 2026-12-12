@@ -39,13 +39,17 @@ internal fun LyricsSyncSettings(context: Context, prefs: SharedPreferences, revi
     var showCustomInput by rememberSaveable { mutableStateOf(false) }
 
     SettingsGroup(title = context.getString(R.string.current_lyrics), items = listOf({
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SettingsItem(
                 headlineContent = { Text(LyricSyncText.format(context, controller.offsetMs)) },
                 supportingContent = {
+                    val activeTitle = controller.activeSong?.title?.takeIf { it.isNotBlank() }
                     Text(
-                        if (controller.available) context.getString(R.string.sync_step_unlimited_description)
-                        else context.getString(R.string.sync_timing_unavailable),
+                        when {
+                            activeTitle != null -> activeTitle
+                            controller.available -> context.getString(R.string.sync_step_unlimited_description)
+                            else -> context.getString(R.string.sync_timing_unavailable)
+                        },
                     )
                 },
                 leadingContent = { SettingsLeadingIcon(Icons.Default.Sync) },
@@ -69,9 +73,10 @@ internal fun LyricsSyncSettings(context: Context, prefs: SharedPreferences, revi
     }))
     SettingsGroup(title = context.getString(R.string.saved_sync_offsets), items = listOf({
         SettingsNavigationItem(
-            context.getString(R.string.manage_saved_sync_offsets),
-            context.getString(R.string.manage_timing_adjustments_for_individual_songs),
-            Icons.Default.Timeline,
+            title = context.getString(R.string.manage_saved_sync_offsets),
+            summary = context.getString(R.string.saved_sync_offsets_summary),
+            icon = Icons.Default.Timeline,
+            showChevron = true,
         ) { onNavigate(ComposeRoute("offsets")) }
     }))
 
@@ -95,19 +100,54 @@ internal fun LyricsContentSettings(context: Context, prefs: SharedPreferences, r
         prefs.getString(LyricsOverlayService.PREF_TRANSLATION_MODE, LyricsOverlayService.TRANSLATION_BILINGUAL).orEmpty()
     }
     SettingsGroup(title = context.getString(R.string.lyrics_display), items = listOf({
-        SettingsChoiceItem(context.getString(R.string.translation_display), translation, listOf(
-            LyricsOverlayService.TRANSLATION_ORIGINAL to context.getString(R.string.original),
-            LyricsOverlayService.TRANSLATION_BILINGUAL to context.getString(R.string.original_and_translation),
-            LyricsOverlayService.TRANSLATION_TRANSLATED to context.getString(R.string.translation),
-        ), Icons.Default.Translate) { value ->
+        SettingsSegmentedItem(
+            title = context.getString(R.string.translation_display),
+            selected = translation,
+            options = listOf(
+                LyricsOverlayService.TRANSLATION_ORIGINAL to context.getString(R.string.original),
+                LyricsOverlayService.TRANSLATION_BILINGUAL to context.getString(R.string.original_and_translation),
+                LyricsOverlayService.TRANSLATION_TRANSLATED to context.getString(R.string.translation),
+            ),
+            icon = Icons.Default.Translate,
+        ) { value ->
             prefs.edit().putString(LyricsOverlayService.PREF_TRANSLATION_MODE, value).apply()
-            settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_TRANSLATION_MODE) { putExtra(LyricsOverlayService.EXTRA_TRANSLATION_MODE, value) }
+            settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_TRANSLATION_MODE) {
+                putExtra(LyricsOverlayService.EXTRA_TRANSLATION_MODE, value)
+            }
         }
     }))
     SettingsGroup(title = context.getString(R.string.manage_lyrics), items = listOf(
-        { SettingsNavigationItem(context.getString(R.string.supplemental_translation), context.getString(R.string.translation_services_and_offline_language_packs), Icons.Default.Translate) { onNavigate(ComposeRoute("translation")) } },
-        { SettingsNavigationItem(context.getString(R.string.custom_lyrics), context.getString(R.string.import_and_edit_local_lyrics), Icons.Default.Lyrics) { onNavigate(ComposeRoute("custom")) } },
-        { SettingsNavigationItem(context.getString(R.string.edit_cached_lyrics), context.getString(R.string.correct_cached_lyrics_and_translations), Icons.Default.Edit) { onNavigate(ComposeRoute("cached")) } },
-        { SettingsNavigationItem(context.getString(R.string.lyrics_sources), context.getString(R.string.match_history_and_lyrics_versions), Icons.Default.Link) { onNavigate(ComposeRoute("sources")) } },
+        {
+            SettingsNavigationItem(
+                title = context.getString(R.string.supplemental_translation),
+                summary = context.getString(R.string.translation_services_and_offline_language_packs),
+                icon = Icons.Default.Translate,
+                showChevron = true,
+            ) { onNavigate(ComposeRoute("translation")) }
+        },
+        {
+            SettingsNavigationItem(
+                title = context.getString(R.string.custom_lyrics),
+                summary = context.getString(R.string.import_and_edit_local_lyrics),
+                icon = Icons.Default.Lyrics,
+                showChevron = true,
+            ) { onNavigate(ComposeRoute("custom")) }
+        },
+        {
+            SettingsNavigationItem(
+                title = context.getString(R.string.edit_cached_lyrics),
+                summary = context.getString(R.string.correct_cached_lyrics_and_translations),
+                icon = Icons.Default.Edit,
+                showChevron = true,
+            ) { onNavigate(ComposeRoute("cached")) }
+        },
+        {
+            SettingsNavigationItem(
+                title = context.getString(R.string.lyrics_sources),
+                summary = context.getString(R.string.match_history_and_lyrics_versions),
+                icon = Icons.Default.Link,
+                showChevron = true,
+            ) { onNavigate(ComposeRoute("sources")) }
+        },
     ))
 }

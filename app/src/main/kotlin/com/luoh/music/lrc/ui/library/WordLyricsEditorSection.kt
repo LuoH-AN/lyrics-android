@@ -89,10 +89,6 @@ internal fun WordLyricsEditorSection(
                 TextButton(enabled = enabled, onClick = onSyncToLyrics) {
                     Text(context.getString(R.string.sync_words_to_lyrics))
                 }
-            } else {
-                TextButton(enabled = enabled, onClick = onGenerateTemplate) {
-                    Text(context.getString(R.string.generate_word_template))
-                }
             }
         }
 
@@ -195,7 +191,7 @@ private fun WordLineCard(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "${context.getString(R.string.word_line_count_badge, line.words.size)} · ${context.getString(R.string.edit)}",
+                    text = context.getString(R.string.word_line_count_badge, line.words.size),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -112,7 +111,7 @@ private fun DesktopPositionSettingsItem(context: Context, prefs: SharedPreferenc
     val running = remember(revision) { LyricsOverlayService.isRunning }
     val locked = remember(revision) { prefs.getBoolean(LyricsOverlayService.PREF_POSITION_LOCKED, false) }
     SettingsNavigationItem(
-        if (locked) context.getString(R.string.unlock) else context.getString(R.string.lock),
+        title = if (locked) context.getString(R.string.unlock) else context.getString(R.string.lock),
         icon = Icons.Default.Lock,
         enabled = running || locked,
     ) {
@@ -134,9 +133,10 @@ private fun DesktopNotificationSettingsItem(context: Context) {
         }
     }
     SettingsNavigationItem(
-        context.getString(R.string.lyrics_overlay_notifications),
-        if (allowed) context.getString(R.string.enabled) else context.getString(R.string.overlay_notifications_off),
-        Icons.Default.Notifications,
+        title = context.getString(R.string.lyrics_overlay_notifications),
+        icon = Icons.Default.Notifications,
+        trailingBadge = if (allowed) context.getString(R.string.enabled) else context.getString(R.string.overlay_notifications_off),
+        badgePositive = allowed,
     ) {
         if (allowed && LyricsOverlayService.isRunning) {
             settingsOverlayAction(context, LyricsOverlayService.ACTION_REFRESH_NOTIFICATION)
@@ -161,46 +161,76 @@ internal fun DesktopAccessSettings(context: Context) {
     val overlayAllowed = remember(revision) {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
     }
-    SettingsGroup(title = context.getString(R.string.desktop_lyrics), items = buildList<@Composable () -> Unit> {
-        add {
-            SettingsNavigationItem(context.getString(R.string.add_quick_settings_tile), context.getString(R.string.show_a_control_in_system_quick), Icons.Default.Lyrics) {
-                UsageAnalytics.feature(UsageAnalytics.Feature.ADD_TILE)
-                LyricsTileService.requestAdd(context)
-            }
-        }
-        add {
-            SettingsSwitchItem(context.getString(R.string.desktop_lyrics), context.getString(R.string.show_lyrics_over_other_apps), Icons.Default.Lyrics, running) {
-                UsageAnalytics.feature(if (running) UsageAnalytics.Feature.OVERLAY_STOP else UsageAnalytics.Feature.OVERLAY_START)
-                when {
-                    running -> context.stopService(Intent(context, LyricsOverlayService::class.java))
-                    !notificationAllowed -> {
-                        settingsToast(context, context.getString(R.string.grant_notification_access_first))
-                        settingsOpenIntent(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+
+    SettingsGroup(
+        title = context.getString(R.string.desktop_lyrics),
+        items = listOf(
+            {
+                SettingsSwitchItem(
+                    title = context.getString(R.string.desktop_lyrics),
+                    summary = context.getString(R.string.show_lyrics_over_other_apps),
+                    icon = Icons.Default.Lyrics,
+                    checked = running,
+                ) {
+                    UsageAnalytics.feature(if (running) UsageAnalytics.Feature.OVERLAY_STOP else UsageAnalytics.Feature.OVERLAY_START)
+                    when {
+                        running -> context.stopService(Intent(context, LyricsOverlayService::class.java))
+                        !notificationAllowed -> {
+                            settingsToast(context, context.getString(R.string.grant_notification_access_first))
+                            settingsOpenIntent(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }
+                        !overlayAllowed -> {
+                            settingsToast(context, context.getString(R.string.allow_display_over_other_apps_first))
+                            settingsOpenIntent(context, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                        }
+                        OverlayNotificationAccess.needsPermission(context) -> notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else -> LyricsOverlayService.start(context)
                     }
-                    !overlayAllowed -> {
-                        settingsToast(context, context.getString(R.string.allow_display_over_other_apps_first))
+                }
+            },
+            { DesktopPositionSettingsItem(context, prefs) },
+            {
+                SettingsNavigationItem(
+                    title = context.getString(R.string.add_quick_settings_tile),
+                    summary = context.getString(R.string.show_a_control_in_system_quick),
+                    icon = Icons.Default.Lyrics,
+                    showChevron = true,
+                ) {
+                    UsageAnalytics.feature(UsageAnalytics.Feature.ADD_TILE)
+                    LyricsTileService.requestAdd(context)
+                }
+            },
+        ),
+    )
+
+    SettingsGroup(
+        title = context.getString(R.string.system_permissions),
+        items = listOf(
+            {
+                SettingsNavigationItem(
+                    title = context.getString(R.string.notification_access),
+                    icon = Icons.Default.Notifications,
+                    trailingBadge = if (notificationAllowed) context.getString(R.string.granted) else context.getString(R.string.not_granted),
+                    badgePositive = notificationAllowed,
+                ) {
+                    settingsOpenIntent(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
+            },
+            {
+                SettingsNavigationItem(
+                    title = context.getString(R.string.display_over_other_apps),
+                    icon = Icons.Default.Layers,
+                    trailingBadge = if (overlayAllowed) context.getString(R.string.granted) else context.getString(R.string.not_granted),
+                    badgePositive = overlayAllowed,
+                ) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         settingsOpenIntent(context, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
                     }
-                    OverlayNotificationAccess.needsPermission(context) -> notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else -> LyricsOverlayService.start(context)
                 }
-            }
-        }
-        add { DesktopPositionSettingsItem(context, prefs) }
-        add { DesktopNotificationSettingsItem(context) }
-        add {
-            SettingsNavigationItem(context.getString(R.string.notification_access), if (notificationAllowed) context.getString(R.string.granted) else context.getString(R.string.not_granted), Icons.Default.Notifications) {
-                settingsOpenIntent(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            }
-        }
-        add {
-            SettingsNavigationItem(context.getString(R.string.display_over_other_apps), if (overlayAllowed) context.getString(R.string.granted) else context.getString(R.string.not_granted), Icons.Default.Layers) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    settingsOpenIntent(context, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
-                }
-            }
-        }
-    })
+            },
+            { DesktopNotificationSettingsItem(context) },
+        ),
+    )
 }
 
 @Composable
@@ -250,161 +280,265 @@ internal fun DesktopAppearanceSettings(context: Context, prefs: SharedPreference
             putExtra(LyricsOverlayService.EXTRA_TARGET_COMPACT, true)
         }
     }
-    SettingsGroup(title = context.getString(R.string.position_and_controls), items = listOf(
-        { DesktopPositionSettingsItem(context, prefs) },
-        { DesktopNotificationSettingsItem(context) },
-    ))
-    SettingsGroup(title = context.getString(R.string.lyrics_preview), items = listOf({
-        val foreground = OverlayAppearance.parseColor(color)
-        val backgroundColor = Color(OverlayAppearance.backgroundColor(background, foreground, opacity))
-        val shape = RoundedCornerShape(radius.dp)
-        val brush = style.gradientEnd?.let { end ->
-            if (style.gradientVertical) Brush.verticalGradient(listOf(Color(foreground), Color(end)))
-            else Brush.horizontalGradient(listOf(Color(foreground), Color(end)))
-        } ?: SolidColor(Color(foreground))
-        Box(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(radius.dp)).drawBehind {
-            val tile = 12.dp.toPx()
-            for (row in 0..(size.height / tile).toInt()) for (column in 0..(size.width / tile).toInt()) {
-                drawRect(if ((row + column) % 2 == 0) Color(0xFF506173) else Color(0xFF687B8F),
-                    Offset(column * tile, row * tile), Size(tile, tile))
-            }
-        }) {
-            Column(Modifier.fillMaxWidth().background(backgroundColor, shape)
-                .border(1.dp, if (backgroundColor.alpha == 0f) Color.Transparent else Color(OverlayAppearance.backgroundBorderColor(foreground)), shape)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalAlignment = when (style.alignment) {
-                    OverlayAppearance.CENTER -> Alignment.CenterHorizontally
-                    OverlayAppearance.RIGHT -> Alignment.End
-                    else -> Alignment.Start
-                }) {
-                val lines = listOf("City lights" to context.getString(R.string.overlay_preview_translation_first), "A quiet melody" to context.getString(R.string.overlay_preview_translation_second), "Stay with me" to context.getString(R.string.overlay_preview_translation_third), "One more song" to context.getString(R.string.overlay_preview_translation_fourth), "Until tomorrow" to context.getString(R.string.overlay_preview_translation_fifth))
-                for (index in (2 - before)..(2 + after)) {
-                    val (original, translated) = lines[index]
-                    val size = (if (index == 2) 30f else 23f) * fontScale / 100f
-                    Text(if (translation == LyricsOverlayService.TRANSLATION_TRANSLATED) translated else original,
-                        style = TextStyle(brush = brush, fontSize = size.sp, fontWeight = FontWeight(fontWeight)),
-                        modifier = Modifier.alpha(if (index == 2) 1f else .55f), maxLines = 1)
-                    if (index == 2 && translation == LyricsOverlayService.TRANSLATION_BILINGUAL) Text(translated,
-                        style = TextStyle(brush = brush, fontSize = (23f * fontScale / 100f).sp, fontWeight = FontWeight(fontWeight)),
-                        modifier = Modifier.alpha(.8f), maxLines = 1)
+
+    SettingsGroup(
+        title = context.getString(R.string.position_and_controls),
+        bottomPadding = 20.dp,
+        items = listOf(
+            { DesktopPositionSettingsItem(context, prefs) },
+            { DesktopNotificationSettingsItem(context) },
+        ),
+    )
+
+    SettingsGroup(
+        title = context.getString(R.string.lyrics_preview),
+        bottomPadding = 20.dp,
+        items = listOf({
+            val foreground = OverlayAppearance.parseColor(color)
+            val backgroundColor = Color(OverlayAppearance.backgroundColor(background, foreground, opacity))
+            val shape = RoundedCornerShape(radius.dp)
+            val brush = style.gradientEnd?.let { end ->
+                if (style.gradientVertical) Brush.verticalGradient(listOf(Color(foreground), Color(end)))
+                else Brush.horizontalGradient(listOf(Color(foreground), Color(end)))
+            } ?: SolidColor(Color(foreground))
+            Box(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(radius.dp)).drawBehind {
+                val tile = 12.dp.toPx()
+                for (row in 0..(size.height / tile).toInt()) for (column in 0..(size.width / tile).toInt()) {
+                    drawRect(
+                        if ((row + column) % 2 == 0) Color(0xFF506173) else Color(0xFF687B8F),
+                        Offset(column * tile, row * tile),
+                        Size(tile, tile),
+                    )
+                }
+            }) {
+                Column(
+                    Modifier.fillMaxWidth().background(backgroundColor, shape)
+                        .border(1.dp, if (backgroundColor.alpha == 0f) Color.Transparent else Color(OverlayAppearance.backgroundBorderColor(foreground)), shape)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalAlignment = when (style.alignment) {
+                        OverlayAppearance.CENTER -> Alignment.CenterHorizontally
+                        OverlayAppearance.RIGHT -> Alignment.End
+                        else -> Alignment.Start
+                    },
+                ) {
+                    val lines = listOf(
+                        "City lights" to context.getString(R.string.overlay_preview_translation_first),
+                        "A quiet melody" to context.getString(R.string.overlay_preview_translation_second),
+                        "Stay with me" to context.getString(R.string.overlay_preview_translation_third),
+                        "One more song" to context.getString(R.string.overlay_preview_translation_fourth),
+                        "Until tomorrow" to context.getString(R.string.overlay_preview_translation_fifth),
+                    )
+                    for (index in (2 - before)..(2 + after)) {
+                        val (original, translated) = lines[index]
+                        val size = (if (index == 2) 30f else 23f) * fontScale / 100f
+                        Text(
+                            if (translation == LyricsOverlayService.TRANSLATION_TRANSLATED) translated else original,
+                            style = TextStyle(brush = brush, fontSize = size.sp, fontWeight = FontWeight(fontWeight)),
+                            modifier = Modifier.alpha(if (index == 2) 1f else .55f),
+                            maxLines = 1,
+                        )
+                        if (index == 2 && translation == LyricsOverlayService.TRANSLATION_BILINGUAL) Text(
+                            translated,
+                            style = TextStyle(brush = brush, fontSize = (23f * fontScale / 100f).sp, fontWeight = FontWeight(fontWeight)),
+                            modifier = Modifier.alpha(.8f),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
-        }
-    }))
-    SettingsGroup(title = context.getString(R.string.text_and_background), items = listOf(
-        {
-            SettingsChoiceItem(context.getString(R.string.alignment), style.alignment, listOf(OverlayAppearance.LEFT to context.getString(R.string.left),
-                OverlayAppearance.CENTER to context.getString(R.string.centered), OverlayAppearance.RIGHT to context.getString(R.string.right)), Icons.Default.FormatAlignLeft) {
-                prefs.edit().putString(OverlayAppearance.PREF_ALIGNMENT, it).apply()
-                refreshAppearance()
+        }),
+    )
+
+    SettingsGroup(
+        title = context.getString(R.string.typography_and_layout),
+        items = listOf(
+            {
+                SettingsSegmentedItem(
+                    title = context.getString(R.string.alignment),
+                    selected = style.alignment,
+                    options = listOf(
+                        OverlayAppearance.LEFT to context.getString(R.string.left),
+                        OverlayAppearance.CENTER to context.getString(R.string.centered),
+                        OverlayAppearance.RIGHT to context.getString(R.string.right),
+                    ),
+                    icon = Icons.Default.FormatAlignLeft,
+                ) {
+                    prefs.edit().putString(OverlayAppearance.PREF_ALIGNMENT, it).apply()
+                    refreshAppearance()
+                }
+            },
+            {
+                SettingsSliderItem(
+                    title = context.getString(R.string.overlay_width),
+                    value = widthPercent,
+                    range = 40..100,
+                    icon = Icons.Default.FormatSize,
+                ) {
+                    prefs.edit().putInt(OverlayAppearance.PREF_WIDTH_PERCENT, it).apply()
+                    refreshAppearance()
+                }
+            },
+            {
+                SettingsSliderItem(
+                    title = context.getString(R.string.text_size),
+                    value = fontScale,
+                    range = LyricsOverlayService.FONT_SCALE_MIN_PERCENT..LyricsOverlayService.FONT_SCALE_MAX_PERCENT,
+                    icon = Icons.Default.FormatSize,
+                ) { value ->
+                    prefs.edit().putInt(LyricsOverlayService.PREF_FONT_SCALE_COMPACT_PERCENT, value).apply()
+                    settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_FONT_SCALE) {
+                        putExtra(LyricsOverlayService.EXTRA_FONT_SCALE_PERCENT, value)
+                        putExtra(LyricsOverlayService.EXTRA_TARGET_COMPACT, true)
+                    }
+                }
+            },
+            {
+                SettingsSliderItem(
+                    title = context.getString(R.string.font_weight),
+                    value = OverlayAppearance.weightToPercent(fontWeight),
+                    range = OverlayAppearance.MIN_FONT_WEIGHT_PERCENT..OverlayAppearance.MAX_FONT_WEIGHT_PERCENT,
+                    step = 25,
+                    icon = Icons.Default.TextFields,
+                ) { value ->
+                    val weight = OverlayAppearance.percentToWeight(value)
+                    prefs.edit().putInt(LyricsOverlayService.PREF_FONT_WEIGHT, weight).apply()
+                    settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_FONT_WEIGHT) {
+                        putExtra(LyricsOverlayService.EXTRA_FONT_WEIGHT, weight)
+                    }
+                }
+            },
+        ),
+    )
+
+    SettingsGroup(
+        title = context.getString(R.string.background_and_color),
+        items = buildList<@Composable () -> Unit> {
+            add {
+                SettingsSegmentedItem(
+                    title = context.getString(R.string.background),
+                    selected = background,
+                    options = listOf(
+                        LyricsOverlayService.BACKGROUND_TRANSPARENT to context.getString(R.string.transparent),
+                        LyricsOverlayService.BACKGROUND_LOW to context.getString(R.string.translucent),
+                        LyricsOverlayService.BACKGROUND_HIGH to context.getString(R.string.opaque),
+                    ),
+                    icon = Icons.Default.Layers,
+                ) { mode ->
+                    prefs.edit().putString(LyricsOverlayService.PREF_BACKGROUND_MODE_COMPACT, mode).apply()
+                    settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_BACKGROUND) {
+                        putExtra(LyricsOverlayService.EXTRA_BACKGROUND_MODE, mode)
+                        putExtra(LyricsOverlayService.EXTRA_TARGET_COMPACT, true)
+                    }
+                }
             }
-        },
-        {
-            SettingsChoiceItem(context.getString(R.string.background), background, listOf(
-                LyricsOverlayService.BACKGROUND_TRANSPARENT to context.getString(R.string.transparent),
-                LyricsOverlayService.BACKGROUND_LOW to context.getString(R.string.translucent),
-                LyricsOverlayService.BACKGROUND_HIGH to context.getString(R.string.opaque),
-            ), Icons.Default.Layers) { mode ->
-                prefs.edit().putString(LyricsOverlayService.PREF_BACKGROUND_MODE_COMPACT, mode).apply()
-                settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_BACKGROUND) {
-                    putExtra(LyricsOverlayService.EXTRA_BACKGROUND_MODE, mode)
-                    putExtra(LyricsOverlayService.EXTRA_TARGET_COMPACT, true)
+            if (background == LyricsOverlayService.BACKGROUND_LOW) {
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.background_opacity),
+                        value = opacity,
+                        range = 10..90,
+                        step = 5,
+                        icon = Icons.Default.Contrast,
+                    ) {
+                        prefs.edit().putInt(OverlayAppearance.PREF_BACKGROUND_OPACITY, it).apply()
+                        refreshAppearance()
+                    }
+                }
+            }
+            if (background != LyricsOverlayService.BACKGROUND_TRANSPARENT) {
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.background_corner_radius),
+                        value = radius,
+                        range = 0..32,
+                        unit = " dp",
+                        icon = Icons.Default.Layers,
+                    ) {
+                        prefs.edit().putInt(OverlayAppearance.PREF_CORNER_RADIUS, it).apply()
+                        refreshAppearance()
+                    }
+                }
+            }
+            add {
+                SettingsItem(
+                    headlineContent = { Text(context.getString(R.string.lyrics_color)) },
+                    supportingContent = { Text(color.uppercase()) },
+                    leadingContent = { SettingsLeadingIcon(Icons.Default.Palette) },
+                    trailingContent = {
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(settingsParseColor(color)))
+                    },
+                    modifier = Modifier.clickable { pickingGradientEnd = false; showColorPicker = true },
+                )
+            }
+            add {
+                SettingsSwitchItem(
+                    title = context.getString(R.string.gradient_lyrics),
+                    summary = context.getString(R.string.two_color_gradient_with_word_by),
+                    icon = Icons.Default.Palette,
+                    checked = style.gradientEnd != null,
+                ) {
+                    prefs.edit().putBoolean(OverlayAppearance.PREF_GRADIENT, it).apply()
+                    refreshAppearance()
+                }
+            }
+            if (style.gradientEnd != null) {
+                add {
+                    SettingsItem(
+                        headlineContent = { Text(context.getString(R.string.gradient_end_color)) },
+                        supportingContent = { Text(gradientEnd.uppercase()) },
+                        leadingContent = { SettingsLeadingIcon(Icons.Default.ColorLens) },
+                        trailingContent = { Box(Modifier.size(28.dp).clip(CircleShape).background(settingsParseColor(gradientEnd))) },
+                        modifier = Modifier.clickable { pickingGradientEnd = true; showColorPicker = true },
+                    )
+                }
+                add {
+                    SettingsSegmentedItem(
+                        title = context.getString(R.string.gradient_direction),
+                        selected = if (style.gradientVertical) "vertical" else "horizontal",
+                        options = listOf(
+                            "horizontal" to context.getString(R.string.horizontal),
+                            "vertical" to context.getString(R.string.vertical),
+                        ),
+                        icon = Icons.Default.Style,
+                        inline = true,
+                    ) {
+                        prefs.edit().putBoolean(OverlayAppearance.PREF_GRADIENT_VERTICAL, it == "vertical").apply()
+                        refreshAppearance()
+                    }
                 }
             }
         },
-        {
-            SettingsSliderItem(context.getString(R.string.background_opacity), opacity, 10..90, step = 5, icon = Icons.Default.Contrast,
-                enabled = background == LyricsOverlayService.BACKGROUND_LOW) {
-                prefs.edit().putInt(OverlayAppearance.PREF_BACKGROUND_OPACITY, it).apply()
-                refreshAppearance()
-            }
-        },
-        {
-            SettingsSliderItem(context.getString(R.string.background_corner_radius), radius, 0..32, unit = " dp", icon = Icons.Default.Layers) {
-                prefs.edit().putInt(OverlayAppearance.PREF_CORNER_RADIUS, it).apply()
-                refreshAppearance()
-            }
-        },
-        {
-            SettingsSliderItem(context.getString(R.string.overlay_width), widthPercent, 40..100, icon = Icons.Default.FormatSize) {
-                prefs.edit().putInt(OverlayAppearance.PREF_WIDTH_PERCENT, it).apply()
-                refreshAppearance()
-            }
-        },
-        {
-            SettingsSliderItem(context.getString(R.string.text_size), fontScale, LyricsOverlayService.FONT_SCALE_MIN_PERCENT..LyricsOverlayService.FONT_SCALE_MAX_PERCENT,
-                icon = Icons.Default.FormatSize) { value ->
-                prefs.edit().putInt(LyricsOverlayService.PREF_FONT_SCALE_COMPACT_PERCENT, value).apply()
-                settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_FONT_SCALE) {
-                    putExtra(LyricsOverlayService.EXTRA_FONT_SCALE_PERCENT, value)
-                    putExtra(LyricsOverlayService.EXTRA_TARGET_COMPACT, true)
+    )
+
+    SettingsGroup(
+        title = context.getString(R.string.surrounding_lines),
+        items = listOf(
+            {
+                SettingsCountItem(context.getString(R.string.previous_lines), before) { value ->
+                    prefs.edit().putInt(LyricsOverlayService.PREF_CONTEXT_BEFORE, value).apply()
+                    settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_CONTEXT)
                 }
-            }
-        },
-        {
-            SettingsSliderItem(context.getString(R.string.font_weight), OverlayAppearance.weightToPercent(fontWeight), OverlayAppearance.MIN_FONT_WEIGHT_PERCENT..OverlayAppearance.MAX_FONT_WEIGHT_PERCENT,
-                step = 25, icon = Icons.Default.TextFields) { value ->
-                val weight = OverlayAppearance.percentToWeight(value)
-                prefs.edit().putInt(LyricsOverlayService.PREF_FONT_WEIGHT, weight).apply()
-                settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_FONT_WEIGHT) { putExtra(LyricsOverlayService.EXTRA_FONT_WEIGHT, weight) }
-            }
-        },
-        {
-            SettingsItem(
-                headlineContent = { Text(context.getString(R.string.lyrics_color)) },
-                supportingContent = { Text(color.uppercase()) },
-                leadingContent = { SettingsLeadingIcon(Icons.Default.Palette) },
-                trailingContent = {
-                    Box(Modifier.size(32.dp).clip(CircleShape).background(settingsParseColor(color)))
-                },
-                modifier = Modifier.clickable { pickingGradientEnd = false; showColorPicker = true },
-            )
-        },
-        {
-            SettingsSwitchItem(context.getString(R.string.gradient_lyrics), context.getString(R.string.two_color_gradient_with_word_by), Icons.Default.Palette, style.gradientEnd != null) {
-                prefs.edit().putBoolean(OverlayAppearance.PREF_GRADIENT, it).apply()
-                refreshAppearance()
-            }
-        },
-    ))
-    if (style.gradientEnd != null) SettingsGroup(title = context.getString(R.string.gradient_colors), items = listOf(
-        {
-            SettingsItem(
-                headlineContent = { Text(context.getString(R.string.gradient_end_color)) }, supportingContent = { Text(gradientEnd.uppercase()) },
-                leadingContent = { SettingsLeadingIcon(Icons.Default.ColorLens) },
-                trailingContent = { Box(Modifier.size(32.dp).clip(CircleShape).background(settingsParseColor(gradientEnd))) },
-                modifier = Modifier.clickable { pickingGradientEnd = true; showColorPicker = true },
-            )
-        },
-        {
-            SettingsChoiceItem(context.getString(R.string.gradient_direction), if (style.gradientVertical) "vertical" else "horizontal",
-                listOf("horizontal" to context.getString(R.string.horizontal), "vertical" to context.getString(R.string.vertical)), Icons.Default.Style) {
-                prefs.edit().putBoolean(OverlayAppearance.PREF_GRADIENT_VERTICAL, it == "vertical").apply()
-                refreshAppearance()
-            }
-        },
-    ))
-    SettingsGroup(title = context.getString(R.string.surrounding_lines), items = listOf(
-        {
-            SettingsCountItem(context.getString(R.string.previous_lines), before) { value ->
-                prefs.edit().putInt(LyricsOverlayService.PREF_CONTEXT_BEFORE, value).apply()
-                settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_CONTEXT)
-            }
-        },
-        {
-            SettingsCountItem(context.getString(R.string.following_lines), after) { value ->
-                prefs.edit().putInt(LyricsOverlayService.PREF_CONTEXT_AFTER, value).apply()
-                settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_CONTEXT)
-            }
-        },
-    ))
-    if (showColorPicker) SettingsColorDialog(if (pickingGradientEnd) context.getString(R.string.gradient_end_color) else context.getString(R.string.lyrics_color),
-        if (pickingGradientEnd) gradientEnd else color, onDismiss = { showColorPicker = false }, onApply = {
+            },
+            {
+                SettingsCountItem(context.getString(R.string.following_lines), after) { value ->
+                    prefs.edit().putInt(LyricsOverlayService.PREF_CONTEXT_AFTER, value).apply()
+                    settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_CONTEXT)
+                }
+            },
+        ),
+    )
+
+    if (showColorPicker) SettingsColorDialog(
+        if (pickingGradientEnd) context.getString(R.string.gradient_end_color) else context.getString(R.string.lyrics_color),
+        if (pickingGradientEnd) gradientEnd else color,
+        onDismiss = { showColorPicker = false },
+        onApply = {
             if (pickingGradientEnd) {
                 prefs.edit().putString(OverlayAppearance.PREF_GRADIENT_END, it).apply()
                 refreshAppearance()
             } else saveColor(it)
-        })
+        },
+    )
 }
 
 @Composable
@@ -412,7 +546,6 @@ private fun SettingsCountItem(title: String, count: Int, onChange: (Int) -> Unit
     val context = LocalContext.current
     SettingsItem(
         headlineContent = { Text(title) },
-        supportingContent = { Text(context.getString(R.string.visible_line_count, count)) },
         leadingContent = { SettingsLeadingIcon(Icons.Default.Lyrics) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {

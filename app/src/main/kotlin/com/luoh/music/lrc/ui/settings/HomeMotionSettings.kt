@@ -46,28 +46,114 @@ internal fun HomeMotionSettings(context: Context, revision: Int) {
     val appPrefs = remember(context) { context.getSharedPreferences(ThemePrefs.PREFS, Context.MODE_PRIVATE) }
     val reduceMotion = remember(revision) { appPrefs.getBoolean("reduce_motion", false) }
     fun save(transform: (MotionStyle) -> MotionStyle) { HomeMotionPrefs.save(context, transform(HomeMotionPrefs.style(context))) }
-    SettingsGroup(title = context.getString(R.string.page_animations), items = listOf({
-        SettingsSwitchItem(context.getString(R.string.reduce_motion), context.getString(R.string.reduce_motion_description), Icons.Default.MotionPhotosOff, reduceMotion) {
-            appPrefs.edit().putBoolean("reduce_motion", it).apply()
-        }
-    }))
-    SettingsGroup(title = context.getString(R.string.preview), items = listOf({ ComposeMotionPreview(style) }))
-    SettingsGroup(title = context.getString(R.string.scrolling_and_stagger), items = listOf(
-        { SettingsSwitchItem(context.getString(R.string.smooth_scrolling), context.getString(R.string.animate_transitions_between_lyric_lines), Icons.Default.Speed, style.easedScroll) { value -> save { it.copy(easedScroll = value) } } },
-        { SettingsSliderItem(context.getString(R.string.scroll_duration), style.scrollDurationMs, MotionStyle.DURATION_MIN..MotionStyle.DURATION_MAX, MotionStyle.DURATION_STEP,
-            "ms", Icons.Default.Speed, style.easedScroll) { value -> save { it.copy(scrollDurationMs = value) } } },
-        { SettingsSwitchItem(context.getString(R.string.stagger_lines), context.getString(R.string.move_neighboring_lines_in_sequence), Icons.Default.Layers, style.stagger) { value -> save { it.copy(stagger = value) } } },
-        { SettingsSliderItem(context.getString(R.string.stagger_delay), style.staggerDelayMs, MotionStyle.STAGGER_MIN..MotionStyle.STAGGER_MAX, MotionStyle.STAGGER_STEP,
-            "ms", Icons.Default.Layers, style.stagger) { value -> save { it.copy(staggerDelayMs = value) } } },
-    ))
-    SettingsGroup(title = context.getString(R.string.scaling_and_blur), items = listOf(
-        { SettingsSwitchItem(context.getString(R.string.scale_inactive_lines), context.getString(R.string.shrink_lines_around_the_current_line), Icons.Default.FormatSize, style.scale) { value -> save { it.copy(scale = value) } } },
-        { SettingsSliderItem(context.getString(R.string.scale_amount), style.scalePercent, MotionStyle.PERCENT_MIN..MotionStyle.PERCENT_MAX, MotionStyle.PERCENT_STEP,
-            "%", Icons.Default.FormatSize, style.scale) { value -> save { it.copy(scalePercent = value) } } },
-        { SettingsSwitchItem(context.getString(R.string.blur_inactive_lines), context.getString(R.string.increase_blur_on_lines_farther_away), Icons.Default.BlurOn, style.depthBlur) { value -> save { it.copy(depthBlur = value) } } },
-        { SettingsSliderItem(context.getString(R.string.blur_amount), style.blurPercent, MotionStyle.PERCENT_MIN..MotionStyle.PERCENT_MAX, MotionStyle.PERCENT_STEP,
-            "%", Icons.Default.BlurOn, style.depthBlur) { value -> save { it.copy(blurPercent = value) } } },
-    ))
+
+    SettingsGroup(
+        title = context.getString(R.string.preview),
+        bottomPadding = 20.dp,
+        items = listOf({ ComposeMotionPreview(style) }),
+    )
+
+    SettingsGroup(
+        title = context.getString(R.string.scrolling_and_stagger),
+        items = buildList<@Composable () -> Unit> {
+            add {
+                SettingsSwitchItem(
+                    title = context.getString(R.string.smooth_scrolling),
+                    icon = Icons.Default.Speed,
+                    checked = style.easedScroll,
+                ) { value -> save { it.copy(easedScroll = value) } }
+            }
+            if (style.easedScroll) {
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.scroll_duration),
+                        value = style.scrollDurationMs,
+                        range = MotionStyle.DURATION_MIN..MotionStyle.DURATION_MAX,
+                        step = MotionStyle.DURATION_STEP,
+                        unit = "ms",
+                        icon = Icons.Default.Speed,
+                    ) { value -> save { it.copy(scrollDurationMs = value) } }
+                }
+            }
+            add {
+                SettingsSwitchItem(
+                    title = context.getString(R.string.stagger_lines),
+                    icon = Icons.Default.Layers,
+                    checked = style.stagger,
+                ) { value -> save { it.copy(stagger = value) } }
+            }
+            if (style.stagger) {
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.stagger_delay),
+                        value = style.staggerDelayMs,
+                        range = MotionStyle.STAGGER_MIN..MotionStyle.STAGGER_MAX,
+                        step = MotionStyle.STAGGER_STEP,
+                        unit = "ms",
+                        icon = Icons.Default.Layers,
+                    ) { value -> save { it.copy(staggerDelayMs = value) } }
+                }
+            }
+        },
+    )
+
+    SettingsGroup(
+        title = context.getString(R.string.scaling_and_blur),
+        items = buildList<@Composable () -> Unit> {
+            add {
+                SettingsSwitchItem(
+                    title = context.getString(R.string.scale_inactive_lines),
+                    icon = Icons.Default.FormatSize,
+                    checked = style.scale,
+                ) { value -> save { it.copy(scale = value) } }
+            }
+            if (style.scale) {
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.scale_amount),
+                        value = style.scalePercent,
+                        range = MotionStyle.PERCENT_MIN..MotionStyle.PERCENT_MAX,
+                        step = MotionStyle.PERCENT_STEP,
+                        unit = "%",
+                        icon = Icons.Default.FormatSize,
+                    ) { value -> save { it.copy(scalePercent = value) } }
+                }
+            }
+            add {
+                SettingsSwitchItem(
+                    title = context.getString(R.string.blur_inactive_lines),
+                    icon = Icons.Default.BlurOn,
+                    checked = style.depthBlur,
+                ) { value -> save { it.copy(depthBlur = value) } }
+            }
+            if (style.depthBlur) {
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.blur_amount),
+                        value = style.blurPercent,
+                        range = MotionStyle.PERCENT_MIN..MotionStyle.PERCENT_MAX,
+                        step = MotionStyle.PERCENT_STEP,
+                        unit = "%",
+                        icon = Icons.Default.BlurOn,
+                    ) { value -> save { it.copy(blurPercent = value) } }
+                }
+            }
+        },
+    )
+
+    SettingsGroup(
+        title = context.getString(R.string.page_animations),
+        items = listOf({
+            SettingsSwitchItem(
+                title = context.getString(R.string.reduce_motion),
+                summary = context.getString(R.string.reduce_motion_description),
+                icon = Icons.Default.MotionPhotosOff,
+                checked = reduceMotion,
+            ) {
+                appPrefs.edit().putBoolean("reduce_motion", it).apply()
+            }
+        }),
+    )
 }
 
 @Composable
@@ -90,16 +176,33 @@ private fun ComposeMotionPreview(style: MotionStyle) {
             val stagger = if (style.stagger) distance * style.staggerDelayMs else 0
             val scale by animateFloatAsState(
                 if (style.scale) 1f - (distance * .045f * style.scalePercent / 100f).coerceAtMost(.2f) else 1f,
-                tween(duration, delayMillis = stagger, easing = FastOutSlowInEasing), label = "previewScale$index",
+                tween(duration, delayMillis = stagger, easing = FastOutSlowInEasing),
+                label = "previewScale$index",
             )
-            val translation by animateFloatAsState((2 - active) * rowTravelPx,
-                tween(duration, delayMillis = stagger, easing = FastOutSlowInEasing), label = "previewScroll$index")
-            val color by animateColorAsState(if (distance == 0) activeColor else baseColor,
-                tween(duration), label = "previewColor$index")
-            val blur by animateFloatAsState(if (style.depthBlur) (distance - 1).coerceAtLeast(0) * style.blurPercent / 100f else 0f,
-                tween(duration), label = "previewBlur$index")
-            Text(line, fontSize = 19.sp, color = color, fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.Medium,
-                modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale; translationY = translation }.blur(blur.dp))
+            val translation by animateFloatAsState(
+                (2 - active) * rowTravelPx,
+                tween(duration, delayMillis = stagger, easing = FastOutSlowInEasing),
+                label = "previewScroll$index",
+            )
+            val color by animateColorAsState(
+                if (distance == 0) activeColor else baseColor,
+                tween(duration),
+                label = "previewColor$index",
+            )
+            val blur by animateFloatAsState(
+                if (style.depthBlur) (distance - 1).coerceAtLeast(0) * style.blurPercent / 100f else 0f,
+                tween(duration),
+                label = "previewBlur$index",
+            )
+            Text(
+                line,
+                fontSize = 19.sp,
+                color = color,
+                fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.Medium,
+                modifier = Modifier.fillMaxWidth().graphicsLayer {
+                    scaleX = scale; scaleY = scale; translationY = translation
+                }.blur(blur.dp),
+            )
         }
     }
 }

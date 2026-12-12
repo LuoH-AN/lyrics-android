@@ -2,17 +2,16 @@ package com.luoh.music.lrc.ui.settings
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -156,19 +155,17 @@ internal fun LyricOffsetStepChips(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        LYRIC_OFFSET_STEP_OPTIONS_MS.forEach { step ->
-            FilterChip(
-                selected = selectedStepMs == step,
-                onClick = { onSelectStep(step) },
-                enabled = enabled,
-                label = { Text(formatStepSecondsLabel(context, step), maxLines = 1) },
-            )
-        }
+    val options = remember(context) {
+        LYRIC_OFFSET_STEP_OPTIONS_MS.map { step -> step.toString() to formatStepSecondsLabel(context, step) }
     }
+    SegmentedPillBar(
+        selected = selectedStepMs.toString(),
+        options = options,
+        enabled = enabled,
+        fillWidth = true,
+        modifier = modifier,
+        onSelect = { selected -> selected.toIntOrNull()?.let(onSelectStep) },
+    )
 }
 
 @Composable
@@ -182,30 +179,32 @@ internal fun LyricOffsetActionRow(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(
+            FilledTonalButton(
                 onClick = { onShift(-stepMs) },
                 enabled = enabled,
                 modifier = Modifier.weight(1f),
             ) { Text(context.getString(R.string.later)) }
-            TextButton(
-                onClick = onReset,
-                enabled = enabled && offsetMs != 0,
-                modifier = Modifier.weight(1f),
-            ) { Text(context.getString(R.string.reset)) }
-            TextButton(
+            FilledTonalButton(
                 onClick = { onShift(stepMs) },
                 enabled = enabled,
                 modifier = Modifier.weight(1f),
             ) { Text(context.getString(R.string.earlier)) }
         }
-        if (onCustomInput != null) {
-            TextButton(
-                onClick = onCustomInput,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(context.getString(R.string.custom_offset)) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onReset,
+                enabled = enabled && offsetMs != 0,
+                modifier = Modifier.weight(1f),
+            ) { Text(context.getString(R.string.reset)) }
+            if (onCustomInput != null) {
+                OutlinedButton(
+                    onClick = onCustomInput,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                ) { Text(context.getString(R.string.custom_offset)) }
+            }
         }
     }
 }
@@ -231,6 +230,7 @@ internal fun LyricOffsetInputDialog(
                     value = text,
                     onValueChange = { text = it },
                     label = { Text(context.getString(R.string.offset_seconds_label)) },
+                    placeholder = { Text("1.5 / -2") },
                     singleLine = true,
                     isError = text.isNotBlank() && parsed == null,
                     supportingText = if (text.isNotBlank() && parsed == null) {
