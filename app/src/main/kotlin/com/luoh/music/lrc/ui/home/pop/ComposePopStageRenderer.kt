@@ -240,7 +240,7 @@ internal fun DrawScope.drawStyledPopGlyph(
             if (rotation != 0f) rotate(rotation, pivot = Offset.Zero)
             translate(-pivotOffsetX, -pivotOffsetY)
         }) {
-            drawText(glyph.layout, color = foreground, alpha = mistAlpha)
+            drawText(glyph.layout, color = foreground, alpha = mistAlpha, shadow = Shadow.None)
         }
         return
     }
@@ -283,7 +283,7 @@ internal fun DrawScope.drawStyledPopGlyph(
                 translate(-pivotOffsetX, -pivotOffsetY)
             }) {
                 if (passed >= 0.99f) {
-                    drawText(glyph.layout, color = foreground, alpha = (safeWordAlpha * safePhraseAlpha).coerceIn(0f, 1f))
+                    drawText(glyph.layout, color = foreground, alpha = (safeWordAlpha * safePhraseAlpha).coerceIn(0f, 1f), shadow = Shadow.None)
                     return@withTransform
                 }
 
@@ -328,7 +328,7 @@ internal fun DrawScope.drawStyledPopGlyph(
                     )
                 } else {
                     // Liquid left-to-right vocal sweep with feathered bright wavefront!
-                    drawText(glyph.layout, color = baseColor, alpha = (baseBodyAlpha * safePhraseAlpha).coerceIn(0f, 1f))
+                    drawText(glyph.layout, color = baseColor, alpha = (baseBodyAlpha * safePhraseAlpha).coerceIn(0f, 1f), shadow = Shadow.None)
                     if (sweep > 0.004f) {
                         val pad = 2f * density
                         val inkLeft = glyph.ink.left - pad
@@ -384,6 +384,7 @@ internal fun DrawScope.drawStyledPopGlyph(
                                     glyph.layout,
                                     color = litColor,
                                     alpha = (litAlpha * 0.38f).coerceIn(0f, 1f),
+                                    shadow = Shadow.None,
                                 )
                             }
                         }
