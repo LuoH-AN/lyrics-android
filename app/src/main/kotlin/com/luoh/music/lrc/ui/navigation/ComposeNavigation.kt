@@ -160,8 +160,8 @@ private val categoryGroups = listOf(
         key = "app",
         title = R.string.settings_group_app,
         categories = listOf(
-            SettingsCategory("access", R.string.permissions_and_controls, R.string.settings_permissions_summary, Icons.Default.Security),
             SettingsCategory("appearance", R.string.app_appearance, R.string.settings_appearance_summary, Icons.Default.Palette),
+            SettingsCategory("access", R.string.permissions_and_controls, R.string.settings_permissions_summary, Icons.Default.Security),
             SettingsCategory("about", R.string.about, R.string.settings_about_summary, Icons.Default.Info),
         ),
     ),
@@ -300,15 +300,6 @@ private fun SettingsNavigationItem(
         animationSpec = tween(durationMillis = 250),
         label = "settingsNavigationIcon",
     )
-    val supportingContentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = tween(durationMillis = 250),
-        label = "settingsNavigationSupportingContent",
-    )
     Surface(
         color = containerColor,
         shape = shape,
@@ -318,26 +309,19 @@ private fun SettingsNavigationItem(
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(imageVector=category.icon,contentDescription=null,modifier=Modifier.size(19.dp),tint=iconColor)
+            Icon(imageVector=category.icon,contentDescription=null,modifier=Modifier.size(20.dp),tint=iconColor)
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(category.title),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = primaryContentColor,
-                    maxLines = 1,
-                )
-                Text(
-                    text = stringResource(category.summary),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = supportingContentColor,
-                    maxLines = 1,
-                )
-            }
+            Text(
+                text = stringResource(category.title),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = primaryContentColor,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
