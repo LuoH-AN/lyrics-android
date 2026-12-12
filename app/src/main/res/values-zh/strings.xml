@@ -665,4 +665,26 @@
     <string name="loaded_source_version">已载入所选候选版本歌词，修改保存后将优先使用自定义版本</string>
     <string name="home_menu_current_song">当前歌曲</string>
     <string name="home_menu_library_and_app">管理与设置</string>
+    <string name="word_timing_tab">逐字</string>
+    <string name="word_timing_tab_count">逐字 (%1$d)</string>
+    <string name="word_timing_visual_mode">逐行编辑</string>
+    <string name="word_timing_source_mode">源码编辑</string>
+    <string name="word_timing_summary_card">已包含 %1$d 行逐字时间轴，点击切换到逐字编辑</string>
+    <string name="word_timing_source_label">逐字时间轴（YRC / KRC）</string>
+    <string name="word_timing_source_hint">格式：[行开始毫秒,时长](字开始毫秒,时长)文字，如 [1000,900](1000,200)你(1200,300)好；亦支持相对格式 &lt;偏移,时长&gt;文字。</string>
+    <string name="word_timing_empty_hint">当前暂无逐字时间轴，可按已有带时间轴的原文一键生成逐字模板后再精细微调。</string>
+    <string name="generate_word_template">按原文生成逐字模板</string>
+    <string name="word_template_generated">已按原文生成 %1$d 行逐字模板，点击任意行可逐字微调</string>
+    <string name="word_template_requires_timed_lyrics">请先输入带时间轴的 LRC 原文再生成逐字模板</string>
+    <string name="sync_words_to_lyrics">同步到原文</string>
+    <string name="words_synced_to_lyrics">已将 %1$d 行逐字内容同步至原文</string>
+    <string name="paste_word_lyrics">粘贴逐字</string>
+    <string name="word_line_count_badge">%1$d 词</string>
+    <string name="edit_word_line_title">编辑逐字行</string>
+    <string name="word_text_label">字词</string>
+    <string name="word_start_ms_label">开始 (ms)</string>
+    <string name="word_duration_ms_label">时长 (ms)</string>
+    <string name="add_word_item">添加字词</string>
+    <string name="word_line_updated">已更新逐字行并同步至原文</string>
+    <string name="word_timing_parse_invalid">未识别到有效的逐字格式，请检查源码格式</string>
 </resources>

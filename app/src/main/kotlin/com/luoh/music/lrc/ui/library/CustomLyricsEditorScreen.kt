@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,8 @@ import com.luoh.music.lrc.R
 import com.luoh.music.lrc.data.lyrics.CustomLyricsStore
 import com.luoh.music.lrc.data.lyrics.DirectLyricsRepository
 import com.luoh.music.lrc.data.lyrics.LyricTimestampShifter
+import com.luoh.music.lrc.data.lyrics.WordLyricsCodec
+import com.luoh.music.lrc.lyrics.LyricLine
 import com.luoh.music.lrc.overlay.LyricSyncText
 import com.luoh.music.lrc.ui.agora.CollapsingSettingsScaffold
 import com.luoh.music.lrc.ui.agora.LocalSettingsScrollRetentionActive
@@ -58,9 +61,10 @@ import kotlinx.coroutines.withContext
 
 private const val EDITOR_VIEW_ALL = 0
 private const val EDITOR_VIEW_ORIGINAL = 1
-private const val EDITOR_VIEW_TRANSLATION = 2
+private const val EDITOR_VIEW_WORDS = 2
+private const val EDITOR_VIEW_TRANSLATION = 3
 
-/** Full-height lyrics editor without nested scroll trapping or 16-line truncation. */
+/** Full-height lyrics editor supporting line LRC, translations, and visual/raw word-by-word timing. */
 @Composable
 internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -72,26 +76,30 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
     var artist by rememberSaveable(route) { mutableStateOf(route.artist) }
     var lyrics by rememberSaveable(route, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var translated by rememberSaveable(route, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    var wordLyrics by rememberSaveable(route, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var structured by rememberSaveable(route) { mutableStateOf(route.kind == "cached-editor" || route.kind == "source-editor") }
     var editorView by rememberSaveable(route) { mutableIntStateOf(EDITOR_VIEW_ALL) }
     var savedSnapshot by rememberSaveable(route) { mutableStateOf("") }
     var loaded by rememberSaveable(route) { mutableStateOf(false) }
-    var importedWordLyrics by rememberSaveable(route) { mutableStateOf("") }
+    var wordLyricsEdited by rememberSaveable(route) { mutableStateOf(false) }
+    var lineLyricsEdited by rememberSaveable(route) { mutableStateOf(false) }
     var importedDurationMs by rememberSaveable(route) { mutableStateOf(0L) }
 
     var original by remember(route) { mutableStateOf<DirectLyricsRepository.Result?>(null) }
     var originalLoaded by remember(route) { mutableStateOf(false) }
+    var parsedWordLines by remember(route) { mutableStateOf<List<LyricLine>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     var editingTranslation by remember { mutableStateOf(false) }
+    var editingWords by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var importJob by remember { mutableStateOf<Job?>(null) }
     var showShiftDialog by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf<LibraryConfirmation?>(null) }
 
-    fun snapshot() = editorDraftDigest(title, artist, lyrics.text, translated.text, structured, importedWordLyrics)
+    fun snapshot() = editorDraftDigest(title, artist, lyrics.text, translated.text, structured, wordLyrics.text)
 
     fun fillTags(raw: String) {
         val tags = CustomLyricsStore.metadata(raw)
@@ -129,11 +137,15 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
                     structured = true
                     lyrics = TextFieldValue(imported.parsed.lyrics)
                     translated = TextFieldValue(imported.parsed.translatedLyrics)
-                    importedWordLyrics = imported.wordLyrics
+                    wordLyrics = TextFieldValue(imported.wordLyrics)
+                    wordLyricsEdited = true
+                    lineLyricsEdited = false
                     importedDurationMs = imported.durationMs
                     message = context.getString(R.string.timed_lyrics_imported, imported.parsed.lineCount, imported.wordLineCount)
                 } else {
-                    importedWordLyrics = ""
+                    wordLyrics = TextFieldValue("")
+                    wordLyricsEdited = true
+                    lineLyricsEdited = true
                     importedDurationMs = 0L
                     val separated = if (structured) imported.parsed else null
                     lyrics = TextFieldValue(if (separated != null && separated.lineCount > 0) separated.lyrics else text.trim())
@@ -169,23 +181,45 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
             message = context.getString(R.string.no_text_on_the_clipboard)
             return
         }
+        val targetWords = editorView == EDITOR_VIEW_WORDS || editingWords
         val targetTranslation = structured && (editingTranslation || editorView == EDITOR_VIEW_TRANSLATION)
-        if (targetTranslation) {
-            val start = translated.selection.min.coerceIn(0, translated.text.length)
-            val end = translated.selection.max.coerceIn(0, translated.text.length)
-            translated = TextFieldValue(translated.text.replaceRange(start, end, text), TextRange(start + text.length))
-        } else if (focused) {
-            val start = lyrics.selection.min.coerceIn(0, lyrics.text.length)
-            val end = lyrics.selection.max.coerceIn(0, lyrics.text.length)
-            lyrics = TextFieldValue(lyrics.text.replaceRange(start, end, text), TextRange(start + text.length))
-        } else {
-            lyrics = TextFieldValue(text.trim())
+        when {
+            targetWords -> {
+                structured = true
+                wordLyricsEdited = true
+                if (editingWords) {
+                    val start = wordLyrics.selection.min.coerceIn(0, wordLyrics.text.length)
+                    val end = wordLyrics.selection.max.coerceIn(0, wordLyrics.text.length)
+                    wordLyrics = TextFieldValue(wordLyrics.text.replaceRange(start, end, text), TextRange(start + text.length))
+                } else {
+                    wordLyrics = TextFieldValue(text.trim())
+                }
+            }
+            targetTranslation -> {
+                val start = translated.selection.min.coerceIn(0, translated.text.length)
+                val end = translated.selection.max.coerceIn(0, translated.text.length)
+                translated = TextFieldValue(translated.text.replaceRange(start, end, text), TextRange(start + text.length))
+            }
+            focused -> {
+                lineLyricsEdited = true
+                val start = lyrics.selection.min.coerceIn(0, lyrics.text.length)
+                val end = lyrics.selection.max.coerceIn(0, lyrics.text.length)
+                lyrics = TextFieldValue(lyrics.text.replaceRange(start, end, text), TextRange(start + text.length))
+            }
+            else -> {
+                lineLyricsEdited = true
+                lyrics = TextFieldValue(text.trim())
+            }
         }
         fillTags(text)
     }
 
     fun copyAllLyrics() {
-        val content = if (structured && editorView == EDITOR_VIEW_TRANSLATION) translated.text else lyrics.text
+        val content = when {
+            editorView == EDITOR_VIEW_WORDS -> wordLyrics.text
+            structured && editorView == EDITOR_VIEW_TRANSLATION -> translated.text
+            else -> lyrics.text
+        }
         if (content.isBlank()) {
             message = context.getString(R.string.no_lyrics_found_in_the_text)
             return
@@ -200,15 +234,17 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
         val shiftedLyrics = LyricTimestampShifter.shiftLrc(lyrics.text, offsetMs)
         val shiftedTrans = if (structured) LyricTimestampShifter.shiftLrc(translated.text, offsetMs)
         else LyricTimestampShifter.Result(translated.text, 0)
+        val hasWords = wordLyrics.text.isNotBlank()
         val total = shiftedLyrics.shiftedCount + shiftedTrans.shiftedCount
-        if (total == 0) {
+        if (total == 0 && !hasWords) {
             message = context.getString(R.string.no_timestamps_to_shift)
             return
         }
-        lyrics = TextFieldValue(shiftedLyrics.text)
-        if (structured) translated = TextFieldValue(shiftedTrans.text)
-        if (importedWordLyrics.isNotBlank()) {
-            importedWordLyrics = LyricTimestampShifter.shiftWordLyrics(importedWordLyrics, offsetMs)
+        if (shiftedLyrics.shiftedCount > 0) lyrics = TextFieldValue(shiftedLyrics.text)
+        if (structured && shiftedTrans.shiftedCount > 0) translated = TextFieldValue(shiftedTrans.text)
+        if (hasWords) {
+            wordLyrics = TextFieldValue(LyricTimestampShifter.shiftWordLyrics(wordLyrics.text, offsetMs))
+            wordLyricsEdited = true
         }
         original?.takeIf { it.wordLyrics.isNotBlank() }?.let { source ->
             original = source.copy(
@@ -216,7 +252,45 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
                 wordLyrics = LyricTimestampShifter.shiftWordLyrics(source.wordLyrics, offsetMs),
             )
         }
-        message = context.getString(R.string.timestamps_shifted, LyricSyncText.format(context, offsetMs), total)
+        message = context.getString(R.string.timestamps_shifted, LyricSyncText.format(context, offsetMs), total.coerceAtLeast(parsedWordLines.size))
+    }
+
+    fun generateWordTemplate() {
+        val generated = WordLyricsCodec.generateTemplateFromLrc(lyrics.text)
+        if (generated.isBlank()) {
+            message = context.getString(R.string.word_template_requires_timed_lyrics)
+            return
+        }
+        structured = true
+        wordLyrics = TextFieldValue(generated)
+        wordLyricsEdited = true
+        val count = WordLyricsCodec.parseLines(generated).size
+        message = context.getString(R.string.word_template_generated, count)
+    }
+
+    fun syncWordsToLineLyrics() {
+        val lines = WordLyricsCodec.parseLines(wordLyrics.text)
+        if (lines.isEmpty()) {
+            message = context.getString(R.string.word_timing_parse_invalid)
+            return
+        }
+        val derived = WordLyricsCodec.deriveLineLyrics(lines)
+        lyrics = TextFieldValue(derived)
+        lineLyricsEdited = false
+        message = context.getString(R.string.words_synced_to_lyrics, lines.size)
+    }
+
+    fun updateVisualWordLine(lineIndex: Int, originalLine: LyricLine, updatedLine: LyricLine) {
+        if (lineIndex !in parsedWordLines.indices) return
+        val updatedList = parsedWordLines.toMutableList().apply { set(lineIndex, updatedLine) }
+        val serialized = WordLyricsCodec.serialize(updatedList)
+        structured = true
+        wordLyrics = TextFieldValue(serialized)
+        wordLyricsEdited = true
+        lyrics = TextFieldValue(
+            WordLyricsCodec.syncEditedLineIntoLrc(lyrics.text, originalLine.startMs, originalLine.text, updatedLine),
+        )
+        message = context.getString(R.string.word_line_updated)
     }
 
     fun save() {
@@ -226,15 +300,17 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
         val raw = lyrics.text.trim()
         val oldId = editingId
         val translation = if (structured) translated.text.trim() else ""
+        val words = wordLyrics.text.trim()
         val separate = structured
         val source = original
-        val importedWords = importedWordLyrics
+        val wordsModified = wordLyricsEdited
+        val linesModified = lineLyricsEdited
         val importedDuration = importedDurationMs
         if (name.isBlank()) {
             message = context.getString(R.string.enter_a_song_title)
             return
         }
-        if (raw.length + translation.length > CustomLyricsStore.MAX_LENGTH) {
+        if (raw.length + translation.length > CustomLyricsStore.MAX_LENGTH || words.length > CustomLyricsStore.MAX_LENGTH) {
             message = context.getString(R.string.lyrics_too_long_to_save)
             return
         }
@@ -252,7 +328,9 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
                         structured = separate,
                         replacingId = oldId,
                         original = source,
-                        importedWordLyrics = importedWords,
+                        wordLyrics = words,
+                        wordLyricsEdited = wordsModified,
+                        lineLyricsEdited = linesModified,
                         importedDurationMs = importedDuration,
                     )
                 }
@@ -302,6 +380,7 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
                         if (prefill.lyrics.length + prefill.translatedLyrics.length <= CustomLyricsStore.MAX_LENGTH) {
                             lyrics = TextFieldValue(prefill.lyrics)
                             translated = TextFieldValue(prefill.translatedLyrics)
+                            wordLyrics = TextFieldValue(prefill.wordLyrics)
                             message = context.getString(R.string.loaded_source_version)
                         } else {
                             message = context.getString(R.string.cached_lyrics_too_long)
@@ -313,7 +392,8 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
                         artist = existing.artist
                         lyrics = TextFieldValue(existing.lyrics)
                         translated = TextFieldValue(existing.translatedLyrics)
-                        structured = existing.structured
+                        wordLyrics = TextFieldValue(existing.wordLyrics)
+                        structured = existing.structured || existing.wordLyrics.isNotBlank()
                         if (route.kind == "cached-editor") {
                             message = context.getString(R.string.opened_existing_custom_lyrics)
                         }
@@ -323,6 +403,7 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
                         if (prefill.lyrics.length + prefill.translatedLyrics.length <= CustomLyricsStore.MAX_LENGTH) {
                             lyrics = TextFieldValue(prefill.lyrics)
                             translated = TextFieldValue(prefill.translatedLyrics)
+                            wordLyrics = TextFieldValue(prefill.wordLyrics)
                             if (route.kind == "editor") {
                                 message = context.getString(R.string.loaded_cached_lyrics)
                             }
@@ -344,25 +425,35 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
         }
     }
 
-    LaunchedEffect(lyrics.text, translated.text, structured, importedWordLyrics, original, active) {
+    LaunchedEffect(wordLyrics.text, active) {
+        if (!active) return@LaunchedEffect
+        val rawWords = wordLyrics.text
+        if (rawWords.isBlank()) {
+            parsedWordLines = emptyList()
+            return@LaunchedEffect
+        }
+        delay(80)
+        parsedWordLines = withContext(Dispatchers.IO) { WordLyricsCodec.parseLines(rawWords) }
+    }
+
+    LaunchedEffect(lyrics.text, translated.text, structured, parsedWordLines, active) {
         if (!active) return@LaunchedEffect
         val raw = lyrics.text
         val translation = if (structured) translated.text else ""
         val separate = structured
         val length = raw.length + translation.length
         status = when {
-            raw.isBlank() -> if (separate) context.getString(R.string.edit_lyrics_then_save)
+            raw.isBlank() && parsedWordLines.isEmpty() -> if (separate) context.getString(R.string.edit_lyrics_then_save)
             else context.getString(R.string.paste_type_or_import_lrc_lyrics)
             length > CustomLyricsStore.MAX_LENGTH -> context.getString(R.string.lyrics_character_limit, CustomLyricsStore.MAX_LENGTH / 1000)
             else -> ""
         }
-        if (raw.isBlank() || length > CustomLyricsStore.MAX_LENGTH) return@LaunchedEffect
+        if ((raw.isBlank() && parsedWordLines.isEmpty()) || length > CustomLyricsStore.MAX_LENGTH) return@LaunchedEffect
         delay(120)
         val parsed = withContext(Dispatchers.IO) {
             if (separate) CustomLyricsStore.parse(raw, translation) else CustomLyricsStore.parse(raw)
         }
-        val hasWordTiming = importedWordLyrics.isNotBlank() || (separate && original?.wordLyrics?.isNotBlank() == true)
-        status = formatEditorParseStatus(context, parsed, separate, hasWordTiming)
+        status = formatEditorParseStatus(context, parsed, separate, parsedWordLines.isNotEmpty())
     }
 
     BackHandler(enabled = active) { leave() }
@@ -393,7 +484,6 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
             }
         }))
 
-        // Keep live parse stats and feedback immediately visible above the full-height editor.
         EditorStatusBanner(
             status = if (!loaded) context.getString(R.string.loading_lyrics) else status,
             message = message,
@@ -404,7 +494,11 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
         EditorActionBar(
             enabled = loaded && !saving,
             importing = importing,
-            pasteTranslation = structured && (editingTranslation || editorView == EDITOR_VIEW_TRANSLATION),
+            pasteMode = when {
+                editorView == EDITOR_VIEW_WORDS || editingWords -> PASTE_WORDS
+                structured && (editingTranslation || editorView == EDITOR_VIEW_TRANSLATION) -> PASTE_TRANSLATION
+                else -> PASTE_LYRICS
+            },
             structured = structured,
             onImport = { importLauncher.launch(arrayOf("*/*")) },
             onPaste = ::pasteFromClipboard,
@@ -412,62 +506,111 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
             onCopy = ::copyAllLyrics,
             onToggleStructured = {
                 structured = !structured
-                if (!structured) editorView = EDITOR_VIEW_ALL
+                if (!structured && editorView == EDITOR_VIEW_TRANSLATION) editorView = EDITOR_VIEW_ALL
             },
         )
 
-        if (structured) {
-            EditorTrackFilterRow(
-                selected = editorView,
-                hasTranslation = translated.text.isNotBlank(),
-                onSelect = { editorView = it },
-            )
-        }
+        EditorTrackFilterRow(
+            selected = editorView,
+            showTranslation = structured,
+            hasTranslation = translated.text.isNotBlank(),
+            wordLineCount = parsedWordLines.size,
+            onSelect = { editorView = it },
+        )
 
         Spacer(Modifier.height(8.dp))
 
-        if (!structured || editorView != EDITOR_VIEW_TRANSLATION) {
-            OutlinedTextField(
-                value = lyrics,
-                onValueChange = { lyrics = it },
+        if (editorView == EDITOR_VIEW_WORDS) {
+            WordLyricsEditorSection(
+                wordLyrics = wordLyrics,
+                parsedLines = parsedWordLines,
                 enabled = loaded && !saving,
-                label = {
-                    Text(
-                        if (structured) context.getString(R.string.lyrics_lrc_or_plain_text)
-                        else context.getString(R.string.timed_lrc_lyrics),
-                    )
+                onWordLyricsChange = {
+                    wordLyrics = it
+                    wordLyricsEdited = true
+                    structured = true
                 },
-                minLines = 10,
-                maxLines = Int.MAX_VALUE,
-                placeholder = {
-                    Text(
-                        if (structured) context.getString(R.string.lrc_example)
-                        else context.getString(R.string.bilingual_lrc_example),
-                    )
-                },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier.fillMaxWidth().onFocusChanged {
-                    focused = it.isFocused
-                    if (it.isFocused) editingTranslation = false
+                onUpdateVisualLine = ::updateVisualWordLine,
+                onGenerateTemplate = ::generateWordTemplate,
+                onSyncToLyrics = ::syncWordsToLineLyrics,
+                onFocusChange = {
+                    editingWords = it
+                    if (it) {
+                        focused = false
+                        editingTranslation = false
+                    }
                 },
             )
-        }
+        } else {
+            if (editorView == EDITOR_VIEW_ALL && parsedWordLines.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable(enabled = loaded && !saving) {
+                        editorView = EDITOR_VIEW_WORDS
+                    },
+                ) {
+                    Text(
+                        text = context.getString(R.string.word_timing_summary_card, parsedWordLines.size),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
 
-        if (structured && editorView != EDITOR_VIEW_ORIGINAL) {
-            if (editorView == EDITOR_VIEW_ALL) Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = translated,
-                onValueChange = { translated = it },
-                enabled = loaded && !saving,
-                label = { Text(context.getString(R.string.translation_optional)) },
-                minLines = 6,
-                maxLines = Int.MAX_VALUE,
-                supportingText = { Text(context.getString(R.string.translation_timestamp_hint)) },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier.fillMaxWidth().onFocusChanged {
-                    if (it.isFocused) editingTranslation = true
-                },
-            )
+            if (editorView != EDITOR_VIEW_TRANSLATION) {
+                OutlinedTextField(
+                    value = lyrics,
+                    onValueChange = {
+                        lyrics = it
+                        lineLyricsEdited = true
+                    },
+                    enabled = loaded && !saving,
+                    label = {
+                        Text(
+                            if (structured) context.getString(R.string.lyrics_lrc_or_plain_text)
+                            else context.getString(R.string.timed_lrc_lyrics),
+                        )
+                    },
+                    minLines = 10,
+                    maxLines = Int.MAX_VALUE,
+                    placeholder = {
+                        Text(
+                            if (structured) context.getString(R.string.lrc_example)
+                            else context.getString(R.string.bilingual_lrc_example),
+                        )
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged {
+                        focused = it.isFocused
+                        if (it.isFocused) {
+                            editingTranslation = false
+                            editingWords = false
+                        }
+                    },
+                )
+            }
+
+            if (structured && editorView != EDITOR_VIEW_ORIGINAL) {
+                if (editorView == EDITOR_VIEW_ALL) Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = translated,
+                    onValueChange = { translated = it },
+                    enabled = loaded && !saving,
+                    label = { Text(context.getString(R.string.translation_optional)) },
+                    minLines = 6,
+                    maxLines = Int.MAX_VALUE,
+                    supportingText = { Text(context.getString(R.string.translation_timestamp_hint)) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged {
+                        if (it.isFocused) {
+                            editingTranslation = true
+                            editingWords = false
+                        }
+                    },
+                )
+            }
         }
 
         if (editingId != null) {
@@ -511,6 +654,10 @@ internal fun CustomEditorComposeScreen(route: ComposeRoute, onBack: () -> Unit) 
     LibraryConfirmationDialog(confirmation) { confirmation = null }
 }
 
+private const val PASTE_LYRICS = 0
+private const val PASTE_TRANSLATION = 1
+private const val PASTE_WORDS = 2
+
 @Composable
 private fun EditorStatusBanner(status: String, message: String) {
     if (status.isBlank() && message.isBlank()) return
@@ -534,7 +681,7 @@ private fun EditorStatusBanner(status: String, message: String) {
 private fun EditorActionBar(
     enabled: Boolean,
     importing: Boolean,
-    pasteTranslation: Boolean,
+    pasteMode: Int,
     structured: Boolean,
     onImport: () -> Unit,
     onPaste: () -> Unit,
@@ -551,7 +698,13 @@ private fun EditorActionBar(
             Text(if (importing) context.getString(R.string.importing) else context.getString(R.string.import_lrc_yrc))
         }
         TextButton(enabled = enabled, onClick = onPaste) {
-            Text(if (pasteTranslation) context.getString(R.string.paste_translation) else context.getString(R.string.paste_lyrics))
+            Text(
+                when (pasteMode) {
+                    PASTE_WORDS -> context.getString(R.string.paste_word_lyrics)
+                    PASTE_TRANSLATION -> context.getString(R.string.paste_translation)
+                    else -> context.getString(R.string.paste_lyrics)
+                },
+            )
         }
         TextButton(enabled = enabled, onClick = onShift) {
             Text(context.getString(R.string.shift_timestamps))
@@ -571,7 +724,9 @@ private fun EditorActionBar(
 @Composable
 private fun EditorTrackFilterRow(
     selected: Int,
+    showTranslation: Boolean,
     hasTranslation: Boolean,
+    wordLineCount: Int,
     onSelect: (Int) -> Unit,
 ) {
     val context = LocalContext.current
@@ -590,12 +745,24 @@ private fun EditorTrackFilterRow(
             label = { Text(context.getString(R.string.original)) },
         )
         FilterChip(
-            selected = selected == EDITOR_VIEW_TRANSLATION,
-            onClick = { onSelect(EDITOR_VIEW_TRANSLATION) },
+            selected = selected == EDITOR_VIEW_WORDS,
+            onClick = { onSelect(EDITOR_VIEW_WORDS) },
             label = {
-                val label = context.getString(R.string.translation)
-                Text(if (hasTranslation) "$label ·" else label)
+                Text(
+                    if (wordLineCount > 0) context.getString(R.string.word_timing_tab_count, wordLineCount)
+                    else context.getString(R.string.word_timing_tab),
+                )
             },
         )
+        if (showTranslation) {
+            FilterChip(
+                selected = selected == EDITOR_VIEW_TRANSLATION,
+                onClick = { onSelect(EDITOR_VIEW_TRANSLATION) },
+                label = {
+                    val label = context.getString(R.string.translation)
+                    Text(if (hasTranslation) "$label ·" else label)
+                },
+            )
+        }
     }
 }

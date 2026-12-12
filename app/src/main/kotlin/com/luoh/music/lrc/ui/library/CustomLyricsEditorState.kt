@@ -9,6 +9,7 @@ import com.luoh.music.lrc.data.lyrics.DirectLyricsRepository
 import com.luoh.music.lrc.data.lyrics.LyricMatchMemory
 import com.luoh.music.lrc.data.lyrics.SharedLyricsCache
 import com.luoh.music.lrc.data.lyrics.SongSearchCorrections
+import com.luoh.music.lrc.data.lyrics.WordLyricsCodec
 import com.luoh.music.lrc.data.lyrics.correctedWordLyrics
 import com.luoh.music.lrc.ui.navigation.ComposeRoute
 import java.io.ByteArrayOutputStream
@@ -139,30 +140,53 @@ internal fun saveCustomLyricsDraft(
     structured: Boolean,
     replacingId: String?,
     original: DirectLyricsRepository.Result?,
-    importedWordLyrics: String,
+    wordLyrics: String,
+    wordLyricsEdited: Boolean,
+    lineLyricsEdited: Boolean,
     importedDurationMs: Long,
 ): CustomLyricsStore.Parsed {
-    val timingSource = if (importedWordLyrics.isNotBlank()) {
-        DirectLyricsRepository.Result(
-            lyrics = CustomLyricsStore.parseImport(importedWordLyrics).parsed.lyrics,
-            wordLyrics = importedWordLyrics,
-            durationMs = importedDurationMs,
-        )
+    val canonicalWords = if (wordLyrics.isNotBlank()) WordLyricsCodec.canonicalize(wordLyrics) else ""
+    val wordLines = if (canonicalWords.isNotBlank()) WordLyricsCodec.parseLines(canonicalWords) else emptyList()
+    val effectiveSeparate = structured || canonicalWords.isNotBlank()
+    val effectiveLyrics = if (wordLyricsEdited && !lineLyricsEdited && wordLines.isNotEmpty()) {
+        WordLyricsCodec.reconcileLineLyrics(lyrics, wordLines)
     } else {
-        original
+        lyrics
     }
-    val parsed = if (structured) CustomLyricsStore.parse(lyrics, translated) else CustomLyricsStore.parse(lyrics)
+    val parsed = if (effectiveSeparate) CustomLyricsStore.parse(effectiveLyrics, translated)
+    else CustomLyricsStore.parse(effectiveLyrics)
     if (parsed.lineCount > 0) {
+        val savedWordLyrics = when {
+            !effectiveSeparate -> ""
+            wordLyricsEdited -> WordLyricsCodec.filterMatchingWordLines(effectiveLyrics, canonicalWords)
+            else -> {
+                val timingSource = if (canonicalWords.isNotBlank()) {
+                    DirectLyricsRepository.Result(
+                        lyrics = WordLyricsCodec.deriveLineLyrics(wordLines),
+                        wordLyrics = canonicalWords,
+                        durationMs = importedDurationMs.takeIf { it > 0L } ?: WordLyricsCodec.durationMs(wordLines),
+                    )
+                } else {
+                    original
+                }
+                correctedWordLyrics(timingSource, effectiveLyrics)
+            }
+        }
+        val durationMs = listOf(
+            importedDurationMs,
+            WordLyricsCodec.durationMs(wordLines),
+            original?.durationMs ?: 0L,
+        ).firstOrNull { it > 0L } ?: 0L
         CustomLyricsStore.save(
             context = context,
             title = title,
             artist = artist,
-            lyrics = lyrics,
+            lyrics = effectiveLyrics,
             replacingId = replacingId,
-            structured = structured,
-            translatedLyrics = if (structured) translated else "",
-            wordLyrics = if (structured) correctedWordLyrics(timingSource, lyrics) else "",
-            durationMs = timingSource?.durationMs ?: 0L,
+            structured = effectiveSeparate,
+            translatedLyrics = if (effectiveSeparate) translated else "",
+            wordLyrics = savedWordLyrics,
+            durationMs = durationMs,
         )
     }
     return parsed

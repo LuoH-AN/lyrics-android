@@ -665,4 +665,26 @@
     <string name="loaded_source_version">Loaded selected lyrics version. Saving creates a custom version.</string>
     <string name="home_menu_current_song">Current song</string>
     <string name="home_menu_library_and_app">Library &amp; settings</string>
+    <string name="word_timing_tab">Words</string>
+    <string name="word_timing_tab_count">Words (%1$d)</string>
+    <string name="word_timing_visual_mode">Line editor</string>
+    <string name="word_timing_source_mode">Raw source</string>
+    <string name="word_timing_summary_card">Includes %1$d word-timed lines. Tap to edit word timing</string>
+    <string name="word_timing_source_label">Word timing (YRC / KRC)</string>
+    <string name="word_timing_source_hint">Format: [lineStartMs,durationMs](wordStartMs,durationMs)text, e.g. [1000,900](1000,200)Hi. Relative &lt;offset,duration&gt;text is also supported.</string>
+    <string name="word_timing_empty_hint">No word-by-word timing yet. Generate a template from your timed LRC lyrics and fine-tune each word.</string>
+    <string name="generate_word_template">Generate from LRC</string>
+    <string name="word_template_generated">Generated %1$d word-timed lines. Tap any line to edit words.</string>
+    <string name="word_template_requires_timed_lyrics">Enter timed LRC lyrics first to generate word timing</string>
+    <string name="sync_words_to_lyrics">Sync to lyrics</string>
+    <string name="words_synced_to_lyrics">Synced %1$d word-timed lines to lyrics</string>
+    <string name="paste_word_lyrics">Paste word timing</string>
+    <string name="word_line_count_badge">%1$d words</string>
+    <string name="edit_word_line_title">Edit word-timed line</string>
+    <string name="word_text_label">Word</string>
+    <string name="word_start_ms_label">Start (ms)</string>
+    <string name="word_duration_ms_label">Dur (ms)</string>
+    <string name="add_word_item">Add word</string>
+    <string name="word_line_updated">Updated word-timed line and synced lyrics</string>
+    <string name="word_timing_parse_invalid">No valid word-timed lines found. Check the format.</string>
 </resources>
