@@ -41,9 +41,9 @@ internal class LyricOffsetMemory(private val prefs: SharedPreferences) {
         editor.apply()
     }
 
-    fun displayedOffset(): Int = prefs.getInt(DISPLAYED_OFFSET, 0).coerceIn(MIN_MS, MAX_MS)
+    fun displayedOffset(): Int = prefs.getInt(DISPLAYED_OFFSET, 0)
 
-    fun read(song: Song): Int = prefs.getInt(song.key, 0).coerceIn(MIN_MS, MAX_MS)
+    fun read(song: Song): Int = prefs.getInt(song.key, 0)
 
     // Keep the slider's value available immediately while its index write runs on IO.
     fun writeImmediateOffset(song: Song, offsetMs: Int) = synchronized(prefs) {
@@ -51,28 +51,46 @@ internal class LyricOffsetMemory(private val prefs: SharedPreferences) {
     }
 
     fun save(song: Song?, offsetMs: Int, updateDisplayedOffset: Boolean = false) = synchronized(prefs) {
-        val offset = offsetMs.coerceIn(MIN_MS, MAX_MS)
         val editor = prefs.edit()
-        if (updateDisplayedOffset) editor.putInt(DISPLAYED_OFFSET, offset)
+        if (updateDisplayedOffset) editor.putInt(DISPLAYED_OFFSET, offsetMs)
         if (song != null) {
             val index = readIndex()
             val id = song.key.removePrefix(ENTRY_PREFIX)
-            if (offset == 0) {
+            if (offsetMs == 0) {
                 editor.remove(song.key)
                 index.remove(id)
             } else {
-                editor.putInt(song.key, offset)
+                editor.putInt(song.key, offsetMs)
                 index.put(id, JSONObject()
                     .put("identity", song.identity)
                     .put("source", song.source)
                     .put("title", song.title)
                     .put("artist", song.artist)
-                    .put("offsetMs", offset)
+                    .put("offsetMs", offsetMs)
                     .put("updatedAt", System.currentTimeMillis()))
             }
             editor.putString(INDEX_KEY, index.toString())
         }
         editor.apply()
+    }
+
+    fun updateEntry(key: String, offsetMs: Int, updateDisplayedOffset: Boolean = false): Boolean = synchronized(prefs) {
+        if (!key.startsWith(ENTRY_PREFIX)) return@synchronized false
+        val id = key.removePrefix(ENTRY_PREFIX)
+        val index = readIndex()
+        val existing = index.optJSONObject(id) ?: return@synchronized false
+        val editor = prefs.edit()
+        if (updateDisplayedOffset) editor.putInt(DISPLAYED_OFFSET, offsetMs)
+        if (offsetMs == 0) {
+            editor.remove(key)
+            index.remove(id)
+        } else {
+            editor.putInt(key, offsetMs)
+            existing.put("offsetMs", offsetMs).put("updatedAt", System.currentTimeMillis())
+            index.put(id, existing)
+        }
+        editor.putString(INDEX_KEY, index.toString()).apply()
+        true
     }
 
     fun entries(): List<Entry> {
@@ -114,8 +132,6 @@ internal class LyricOffsetMemory(private val prefs: SharedPreferences) {
     }.getOrDefault(JSONObject())
 
     companion object {
-        const val MIN_MS = -5_000
-        const val MAX_MS = 5_000
         const val INDEX_KEY = "lyric_offset_index_v2"
         private const val ENTRY_PREFIX = "lyric_offset_entry_v2:"
         private const val DISPLAYED_OFFSET = "lyric_offset_ms_v1"
@@ -123,5 +139,8 @@ internal class LyricOffsetMemory(private val prefs: SharedPreferences) {
         private const val ACTIVE_SOURCE = "active_lyric_source_v1"
         private const val ACTIVE_TITLE = "active_lyric_title_v1"
         private const val ACTIVE_ARTIST = "active_lyric_artist_v1"
+
+        fun shift(currentMs: Int, deltaMs: Int): Int =
+            (currentMs.toLong() + deltaMs.toLong()).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
     }
 }

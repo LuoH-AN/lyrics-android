@@ -379,6 +379,7 @@ class MainActivity : ComponentActivity() {
         currentLrcText = ""
         currentLrcTranslated = ""
         activeLyric = null
+        home.setLyricOffset(0)
         if (!LyricsOverlayService.isRunning) {
             offsetMemory.rememberActiveSong(null)
         }
@@ -411,6 +412,7 @@ class MainActivity : ComponentActivity() {
             homeTranslation.cancel()
             baseLyricDocument = LyricDocument(emptyList(), true)
             home.setTranslationStatus("")
+            home.setLyricOffset(0)
             currentLrcText = ""
             currentLrcTranslated = ""
             lastTrackKey = key
@@ -677,6 +679,25 @@ class MainActivity : ComponentActivity() {
             pendingLrcExport = LyricExporter.buildLrc(currentTrack, currentArtist, lrc, currentLrcTranslated)
             UsageAnalytics.feature(UsageAnalytics.Feature.EXPORT_LRC)
             exportLrcLauncher.launch(LyricExporter.fileName(currentTrack, currentArtist, getString(R.string.lyrics_export_filename)))
+        }
+
+        override fun setLyricOffset(offsetMs: Int) {
+            val song = activeLyric ?: return
+            home.setLyricOffset(offsetMs)
+            offsetMemory.writeImmediateOffset(song, offsetMs)
+            ioScope.launch {
+                offsetMemory.save(song, offsetMs, updateDisplayedOffset = true)
+            }
+            if (LyricsOverlayService.isRunning) {
+                runCatching {
+                    startService(
+                        Intent(this@MainActivity, LyricsOverlayService::class.java)
+                            .setAction(LyricsOverlayService.ACTION_SET_LYRIC_OFFSET)
+                            .putExtra(LyricsOverlayService.EXTRA_LYRIC_OFFSET_MS, offsetMs)
+                            .putExtra(LyricsOverlayService.EXTRA_LYRIC_OFFSET_MEMORY_KEY, song.key),
+                    )
+                }
+            }
         }
     }
 

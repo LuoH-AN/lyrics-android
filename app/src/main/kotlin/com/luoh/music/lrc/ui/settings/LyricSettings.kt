@@ -4,24 +4,22 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.luoh.music.lrc.LyricsOverlayService
 import com.luoh.music.lrc.R
-import com.luoh.music.lrc.data.lyrics.LyricOffsetMemory
 import com.luoh.music.lrc.overlay.LyricSyncText
 import com.luoh.music.lrc.ui.agora.LocalSettingsScrollRetentionActive
 import com.luoh.music.lrc.ui.agora.SettingsGroup
@@ -32,72 +30,63 @@ import com.luoh.music.lrc.ui.icons.filled.Sync
 import com.luoh.music.lrc.ui.icons.filled.Timeline
 import com.luoh.music.lrc.ui.icons.filled.Translate
 import com.luoh.music.lrc.ui.navigation.ComposeRoute
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun LyricsSyncSettings(context: Context, prefs: SharedPreferences, revision: Int, onNavigate: (ComposeRoute) -> Unit) {
-    val memory = remember(prefs) { LyricOffsetMemory(prefs) }
-    val activeSong = remember(revision) { memory.activeSong() }
-    val songKey = activeSong?.key
-    val available = activeSong != null
-    var offset by remember(songKey) { mutableIntStateOf(activeSong?.let(memory::read) ?: 0) }
-    var pendingWrites by remember(songKey) { mutableIntStateOf(0) }
     val screenActive = LocalSettingsScrollRetentionActive.current
-    LaunchedEffect(screenActive) { if (!screenActive) pendingWrites = 0 }
-    LaunchedEffect(revision, songKey) {
-        if (pendingWrites == 0) offset = activeSong?.let(memory::read) ?: 0
-    }
-    val scope = rememberSettingsBusinessScope()
-    val offsetWrites = remember { Mutex() }
-    fun saveOffset(value: Int) {
-        val song = activeSong ?: return
-        val normalized = value.coerceIn(LyricOffsetMemory.MIN_MS, LyricOffsetMemory.MAX_MS)
-        offset = normalized
-        pendingWrites++
-        memory.writeImmediateOffset(song, normalized)
-        scope.launch {
-            try {
-                offsetWrites.withLock {
-                    // Superseded values need no extra JSON/index work or service refresh.
-                    if (normalized == offset) {
-                        withContext(Dispatchers.IO) {
-                            memory.save(song, normalized)
-                        }
-                        settingsOverlayAction(context, LyricsOverlayService.ACTION_SET_LYRIC_OFFSET) {
-                            putExtra(LyricsOverlayService.EXTRA_LYRIC_OFFSET_MS, normalized)
-                            putExtra(LyricsOverlayService.EXTRA_LYRIC_OFFSET_MEMORY_KEY, song.key)
-                        }
-                    }
-                }
-            } finally {
-                pendingWrites = (pendingWrites - 1).coerceAtLeast(0)
-            }
-        }
-    }
+    val controller = rememberLyricOffsetController(context, prefs, revision, screenActive)
+    var stepMs by rememberSaveable { mutableIntStateOf(100) }
+    var showCustomInput by rememberSaveable { mutableStateOf(false) }
+
     SettingsGroup(title = context.getString(R.string.current_lyrics), items = listOf({
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SettingsItem(
-                headlineContent = { Text(LyricSyncText.format(context, offset)) },
-                supportingContent = { Text(if (available) context.getString(R.string.sync_step_description) else context.getString(R.string.sync_timing_unavailable)) },
+                headlineContent = { Text(LyricSyncText.format(context, controller.offsetMs)) },
+                supportingContent = {
+                    Text(
+                        if (controller.available) context.getString(R.string.sync_step_unlimited_description)
+                        else context.getString(R.string.sync_timing_unavailable),
+                    )
+                },
                 leadingContent = { SettingsLeadingIcon(Icons.Default.Sync) },
+                startPadding = 0.dp,
+                endPadding = 0.dp,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { saveOffset(offset - 100) }, enabled = available && offset > LyricOffsetMemory.MIN_MS,
-                    modifier = Modifier.weight(1f)) { Text(context.getString(R.string.later)) }
-                TextButton(onClick = { saveOffset(0) }, enabled = available && offset != 0,
-                    modifier = Modifier.weight(1f)) { Text(context.getString(R.string.reset)) }
-                TextButton(onClick = { saveOffset(offset + 100) }, enabled = available && offset < LyricOffsetMemory.MAX_MS,
-                    modifier = Modifier.weight(1f)) { Text(context.getString(R.string.earlier)) }
-            }
+            LyricOffsetStepChips(
+                selectedStepMs = stepMs,
+                enabled = controller.available,
+                onSelectStep = { stepMs = it },
+            )
+            LyricOffsetActionRow(
+                offsetMs = controller.offsetMs,
+                stepMs = stepMs,
+                enabled = controller.available,
+                onShift = controller::shift,
+                onReset = { controller.apply(0) },
+                onCustomInput = { showCustomInput = true },
+            )
         }
     }))
     SettingsGroup(title = context.getString(R.string.saved_sync_offsets), items = listOf({
-        SettingsNavigationItem(context.getString(R.string.manage_saved_sync_offsets), context.getString(R.string.manage_timing_adjustments_for_individual_songs), Icons.Default.Timeline) { onNavigate(ComposeRoute("offsets")) }
+        SettingsNavigationItem(
+            context.getString(R.string.manage_saved_sync_offsets),
+            context.getString(R.string.manage_timing_adjustments_for_individual_songs),
+            Icons.Default.Timeline,
+        ) { onNavigate(ComposeRoute("offsets")) }
     }))
+
+    if (showCustomInput && screenActive && controller.available) {
+        LyricOffsetInputDialog(
+            title = context.getString(R.string.custom_offset_title),
+            hint = context.getString(R.string.custom_offset_hint),
+            initialOffsetMs = controller.offsetMs,
+            onDismiss = { showCustomInput = false },
+            onConfirm = { value ->
+                controller.apply(value)
+                showCustomInput = false
+            },
+        )
+    }
 }
 
 @Composable

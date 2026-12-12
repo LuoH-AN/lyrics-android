@@ -41,6 +41,7 @@ internal class HomePresentationState(internal val clock: LyricClock = LyricClock
         fun manageCustomLyrics()
         fun manageLyricSources()
         fun exportLrc()
+        fun setLyricOffset(offsetMs: Int) {}
     }
 
     var actions: Actions? = null

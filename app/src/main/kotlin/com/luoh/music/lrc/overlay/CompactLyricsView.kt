@@ -86,7 +86,7 @@ class CompactLyricsView @JvmOverloads constructor(context: Context, attrs: Attri
     }
 
     fun setOffset(value: Int) {
-        offsetMs = value.coerceIn(-5000, 5000)
+        offsetMs = value
         render(true)
     }
 

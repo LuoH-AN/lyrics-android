@@ -10,7 +10,7 @@ internal object LyricSyncText {
         if (offsetMs == 0) return context.getString(R.string.no_adjustment)
         val seconds = NumberFormat.getNumberInstance(context.resources.configuration.locales[0]).apply {
             minimumFractionDigits = 1
-            maximumFractionDigits = 1
+            maximumFractionDigits = 2
             isGroupingUsed = false
         }.format(abs(offsetMs.toLong()) / 1000.0)
         return if (offsetMs > 0) context.getString(R.string.lyrics_sync_earlier, seconds) else context.getString(R.string.lyrics_sync_later, seconds)

@@ -194,7 +194,6 @@ class LyricsOverlayService : Service() {
                 return if (!overlayWindow.isOpen) START_NOT_STICKY else START_STICKY
             }
             lyricOffsetMs = intent.getIntExtra(EXTRA_LYRIC_OFFSET_MS, 0)
-                .coerceIn(LyricOffsetMemory.MIN_MS, LyricOffsetMemory.MAX_MS)
             offsetMemory.save(activeLyric, lyricOffsetMs, updateDisplayedOffset = true)
             applyLyricOffset()
             if (overlayWindow.isOpen) return START_STICKY

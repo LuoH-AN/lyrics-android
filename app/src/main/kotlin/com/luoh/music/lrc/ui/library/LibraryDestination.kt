@@ -12,7 +12,7 @@ internal fun LibraryDestination(route: ComposeRoute, onNavigate: (ComposeRoute) 
         "sources" -> SourcesComposeScreen(route, onNavigate, onBack)
         "custom" -> CustomLibraryComposeScreen(onNavigate, onBack)
         "cached" -> CachedLibraryComposeScreen(onNavigate, onBack)
-        "editor", "cached-editor" -> CustomEditorComposeScreen(route, onBack)
+        "editor", "cached-editor", "source-editor" -> CustomEditorComposeScreen(route, onBack)
         "privacy" -> PrivacyComposeScreen(onBack)
     }
 }

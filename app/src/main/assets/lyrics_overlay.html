@@ -691,7 +691,7 @@
         try{
           const remembered=Number(window.LobstaNativeLyrics.lyricSourceOffset(
             normalizedKey(playback.track,playback.artist),data.source||'歌词源',playback.track||'',playback.artist||''));
-          if(Number.isFinite(remembered))playback.lyricOffsetMs=Math.max(-5000,Math.min(5000,remembered));
+          if(Number.isFinite(remembered))playback.lyricOffsetMs=Math.trunc(remembered);
         }catch(_){}
       }
       const lineTimed=parseLrc(data.lyrics);
@@ -916,7 +916,8 @@
         document.documentElement.style.setProperty('--lyric-rgb',rgb.join(','));
       },
       setLyricOffset(value) {
-        playback.lyricOffsetMs=Math.max(-5000,Math.min(5000,Number(value)||0));
+        const numeric=Number(value);
+        playback.lyricOffsetMs=Number.isFinite(numeric)?Math.trunc(numeric):0;
         updateActiveLine(lyricPosition());
       },
       setTranslationMode(value) {

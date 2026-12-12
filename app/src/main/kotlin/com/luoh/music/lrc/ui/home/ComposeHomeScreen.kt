@@ -86,13 +86,16 @@ internal fun ComposeHomeScreen(
     var keepAwake by remember(context) { mutableStateOf(HomeLyricsPrefs.immersiveKeepAwake(context)) }
     var immersive by rememberSaveable { mutableStateOf(false) }
     var controlsVisible by rememberSaveable { mutableStateOf(false) }
+    var showSyncBar by rememberSaveable { mutableStateOf(false) }
     var touching by remember { mutableStateOf(false) }
     var controlsBusy by remember { mutableStateOf(false) }
+    val syncBarActive = showSyncBar && state.document.timed && state.document.lines.isNotEmpty() && !state.gateVisible
     val immersiveActive = immersive && state.presentationActive && !state.gateVisible
     HomeImmersiveWindow(immersiveActive && state.shareDraft == null, keepAwake && state.playing)
-    BackHandler(immersiveActive && state.shareDraft == null) { immersive = false }
-    LaunchedEffect(immersiveActive, controlsVisible, touching, controlsBusy, state.playing, state.shareDraft) {
-        if (immersiveActive && controlsVisible && !touching && !controlsBusy && state.playing && state.shareDraft == null) {
+    BackHandler(syncBarActive && state.shareDraft == null) { showSyncBar = false }
+    BackHandler(!syncBarActive && immersiveActive && state.shareDraft == null) { immersive = false }
+    LaunchedEffect(immersiveActive, controlsVisible, touching, controlsBusy, syncBarActive, state.playing, state.shareDraft) {
+        if (immersiveActive && controlsVisible && !touching && !controlsBusy && !syncBarActive && state.playing && state.shareDraft == null) {
             delay(4000)
             controlsVisible = false
         }
@@ -162,8 +165,8 @@ internal fun ComposeHomeScreen(
                 val playerLimit = if (landscape) minOf(340.dp, maxWidth * .42f)
                     else (maxWidth - 32.dp).coerceAtLeast(80.dp)
                 // Keep lyric packing stable while the landscape controls follow a vertical gesture.
-                val sideSpace = if (!immersive && landscape && playerMode != HOME_PLAYER_COVER) playerLimit + 28.dp else 0.dp
-                val bottomSpace = if (immersive) 0.dp else if (!landscape || playerMode == HOME_PLAYER_COVER)
+                val sideSpace = if (!immersive && !syncBarActive && landscape && playerMode != HOME_PLAYER_COVER) playerLimit + 28.dp else 0.dp
+                val bottomSpace = if (immersive && !syncBarActive) 0.dp else if (syncBarActive || !landscape || playerMode == HOME_PLAYER_COVER)
                     with(density) { playerSize.height.toDp() } + 20.dp else 12.dp
                 HomeLyricsStage(state,
                     Modifier.fillMaxSize().padding(
@@ -174,9 +177,19 @@ internal fun ComposeHomeScreen(
                     onLyricTap = if (immersive) ({ controlsVisible = true }) else null)
                 val screenWidthPx = with(density) { maxWidth.roundToPx() }
                 val insetPx = with(density) { 16.dp.roundToPx() }
-                if (!immersive || controlsVisible) key(landscape) {
+                if (syncBarActive) {
+                    HomeLyricSyncBar(
+                        state = state,
+                        onDismiss = { showSyncBar = false },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .widthIn(max = minOf(480.dp, maxWidth - 32.dp))
+                            .padding(bottom = 16.dp)
+                            .onSizeChanged { playerSize = it },
+                    )
+                } else if (!immersive || controlsVisible) key(landscape) {
                     HomePlayer(state, playerMode,
                         onEnterImmersive = { immersive = true; controlsVisible = false },
+                        onOpenSync = { showSyncBar = true },
                         onBusyChange = { controlsBusy = it },
                         onModeChange = { if (landscape) landscapeMode = it else portraitMode = it }, dockRight = playerDockRight,
                         onDockChange = { if (landscape) landscapeDockRight = it else portraitDockRight = it },
