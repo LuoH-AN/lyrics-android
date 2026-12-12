@@ -4,6 +4,7 @@ import android.util.Log
 import com.luoh.music.lrc.data.lyrics.DirectLyricsRepository.Result
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.nio.charset.Charset
 import java.util.Locale
 
@@ -27,6 +28,7 @@ internal class QqMusicLyricsProvider(private val http: LyricsProviderHttpClient)
             "Referer" to "https://y.qq.com/",
             "User-Agent" to USER_AGENT
         )
+        var richLyricsFailure: IOException? = null
         planLoop@ for (plan in searchPlans(track, artist)) {
             val searchTrack = plan.track
             val searchUrl = "https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp" +
@@ -43,10 +45,7 @@ internal class QqMusicLyricsProvider(private val http: LyricsProviderHttpClient)
                 val match = firstJsonMatch(
                     songs,
                     track,
-                    searchTrack,
                     artist,
-                    allowRankFallback = plan.includesArtist,
-                    isRematch = excludedRecords != null,
                     expectedDurationMs = expectedDurationMs,
                     candidateDurationMs = { it.optLong("interval", 0L) * 1000L },
                     isUsable = { item ->
@@ -83,6 +82,9 @@ internal class QqMusicLyricsProvider(private val http: LyricsProviderHttpClient)
                 val richLyrics = song.optLong("songid", 0L).takeIf { it > 0L }?.let { songId ->
                     runCatching { queryQqRichLyrics(songId, headers, track) }
                         .onFailure { error ->
+                            error.rethrowCancellation()
+                            if (error.isProviderUnavailable()) throw error
+                            if (error is IOException) richLyricsFailure = error
                             Log.w(
                                 "DesktopLyrics",
                                 "QQ QRC failed for $songId: ${error.javaClass.simpleName}: " +
@@ -140,6 +142,7 @@ internal class QqMusicLyricsProvider(private val http: LyricsProviderHttpClient)
             }
             if (best != null) return best
         }
+        richLyricsFailure?.let { throw it }
         return null
     }
 

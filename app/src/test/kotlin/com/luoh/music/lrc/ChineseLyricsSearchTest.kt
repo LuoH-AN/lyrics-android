@@ -1,6 +1,8 @@
 package com.luoh.music.lrc
 
+import com.luoh.music.lrc.data.lyrics.MIN_ACCEPTABLE_SCORE
 import com.luoh.music.lrc.data.lyrics.matchScore
+import com.luoh.music.lrc.data.lyrics.platformMatchScore
 import com.luoh.music.lrc.data.lyrics.searchPlans
 import com.luoh.music.lrc.data.lyrics.versionTags
 import java.util.concurrent.Callable
@@ -14,6 +16,31 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35])
 class ChineseLyricsSearchTest {
+    @Test fun broadenedSearchStillRejectsAnIsolatedSubtitleAndWrongArtist() {
+        val track = "過家冢 (RPG)"
+        assertTrue(searchPlans(track, "门尼").any { it.track == "過家冢" && !it.includesArtist })
+        assertTrue(platformMatchScore(track, "", "RPG", "SEKAI NO OWARI") < MIN_ACCEPTABLE_SCORE)
+        assertTrue(platformMatchScore(track, "门尼", "RPG", "门尼", 200_000, 200_000) < MIN_ACCEPTABLE_SCORE)
+        assertTrue(platformMatchScore("自愈", "门尼", "自愈", "穆哲熙", 200_000, 200_000) < MIN_ACCEPTABLE_SCORE)
+        assertTrue(platformMatchScore(track, "门尼", track, "", 200_000, 200_000) < MIN_ACCEPTABLE_SCORE)
+        assertTrue(platformMatchScore(track, "门尼", "过家冢", "門尼 - Topic") >= MIN_ACCEPTABLE_SCORE)
+    }
+
+    @Test fun studioSearchRejectsExplicitLiveDjAndRemixEvenAtTheSameDuration() {
+        for (title in listOf("六年 (Live)", "六年 (DJ Kaze岚版)", "六年 - Remix")) {
+            assertEquals(title, 0, platformMatchScore("六年", "门尼", title, "门尼", 200_000, 200_000))
+        }
+    }
+
+    @Test fun aSpecificConcertRequiresItsDetailsEvenAtTheSameDuration() {
+        val track = "念念 (开门北京live版)"
+        for (title in listOf("念念", "念念 (Live)", "念念 (2025「开门」巡演上海站live)")) {
+            assertEquals(title, 0, platformMatchScore(track, "门尼", title, "门尼", 154_000, 154_000))
+        }
+        assertTrue(platformMatchScore(track, "门尼", "念念 (2025「开门」巡演北京站live)", "門尼",
+            154_000, 154_000) >= MIN_ACCEPTABLE_SCORE)
+    }
+
     private fun queries(track: String, artist: String): List<String> =
         searchPlans(track, artist).map { it.query }
 

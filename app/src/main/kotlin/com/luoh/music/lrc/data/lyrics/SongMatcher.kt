@@ -8,6 +8,8 @@ import java.util.Locale
 
 internal const val MIN_ACCEPTABLE_SCORE = 50
 internal const val EXACT_MATCH_SCORE = 95
+private const val MAX_DURATION_DELTA_MS = 8_000L
+private const val CLOSE_DURATION_DELTA_MS = 3_000L
 
 // Providers run concurrently; ICU transliterators must not be shared across threads.
 private val toSimplified = ThreadLocal.withInitial { Transliterator.getInstance("Hant-Hans") }
@@ -26,10 +28,7 @@ internal data class SearchPlan(val track: String, val artist: String, val query:
 internal fun firstJsonMatch(
     array: JSONArray,
     track: String,
-    searchTrack: String,
     artist: String,
-    allowRankFallback: Boolean = true,
-    isRematch: Boolean = false,
     expectedDurationMs: Long = 0L,
     candidateDurationMs: (JSONObject) -> Long = { 0L },
     isUsable: (JSONObject) -> Boolean = { true },
@@ -41,33 +40,8 @@ internal fun firstJsonMatch(
         val item = array.optJSONObject(index) ?: continue
         if (!isUsable(item)) continue
         val (title, singer, value) = fields(item)
-        val versionPenalty = versionMatchPenalty(track, artist, title, singer,
-            expectedDurationMs, candidateDurationMs(item)) ?: continue
-        val originalScore = platformMatchScore(
-            track, artist, title, singer, expectedDurationMs, candidateDurationMs(item)
-        )
-        val variantScore = if (normalize(searchTrack) != normalize(track)) {
-            platformMatchScore(
-                searchTrack, artist, title, singer, expectedDurationMs, candidateDurationMs(item)
-            )
-        } else {
-            originalScore
-        }
-        val rankScore = if (allowRankFallback) rankedSearchFallbackScore(
-            searchTrack,
-            artist,
-            title,
-            singer,
-            expectedDurationMs,
-            candidateDurationMs(item),
-            index,
-            isRematch
-        ) else 0
-        val score = maxOf(
-            originalScore,
-            variantScore,
-            rankScore
-        ) + versionPenalty
+        val score = platformMatchScore(track, artist, title, singer,
+            expectedDurationMs, candidateDurationMs(item))
         if (score >= MIN_ACCEPTABLE_SCORE && score > bestScore) {
             best = value
             bestScore = score
@@ -76,15 +50,16 @@ internal fun firstJsonMatch(
     return best?.let { JsonMatch(it, bestScore) }
 }
 
-private fun searchTrackVariants(track: String): List<String> {
-    val stripped = track
-        .replace(Regex("\\s*[（(][^）)]*[）)]\\s*"), " ")
-        .replace(Regex("\\s*[【\\[].*?[】\\]]\\s*"), " ")
-        .trim()
-    return listOf(track.trim(), stripped)
-        .filter { it.isNotBlank() }
-        .distinct()
-}
+private val trailingBrackets = Regex("""(?:\s*(?:\([^()]+\)|\[[^\[\]]+\]|【[^【】]+】))+$""")
+private val dashSeparator = Regex("""\s+[-–—]\s+""")
+private val bareVersionSuffix = Regex(
+    """\s+(?:live|remix|acoustic|instrumental|karaoke|demo|cover)(?:\s+(?:ver\.?|version))?$|(?:现场|演唱会|伴奏|纯音[乐楽]|翻唱)版$""",
+    RegexOption.IGNORE_CASE
+)
+private val featuredArtists = Regex("""\s*(?:-|/)?\s*(?:feat\.?|ft\.?|with)\s+.+$""", RegexOption.IGNORE_CASE)
+
+private fun searchTrackVariants(track: String): List<String> =
+    listOf(track.trim(), coreTitle(track)).filter { it.isNotBlank() }.distinct()
 
 internal fun searchPlans(track: String, artist: String): List<SearchPlan> {
     val variants = searchTrackVariants(track).flatMap { title ->
@@ -107,11 +82,14 @@ internal fun searchPlans(track: String, artist: String): List<SearchPlan> {
     }.distinctBy { it.query }
 }
 
-internal fun coreTitle(value: String): String = value
-    .replace(Regex("\\s*[（(][^）)]*[）)]\\s*"), " ")
-    .replace(Regex("\\s*[【\\[].*?[】\\]]\\s*"), " ")
-    .replace(Regex("\\s*(?:-|/)?\\s*(?:feat\\.?|ft\\.?|with)\\s+.+$", RegexOption.IGNORE_CASE), " ")
-    .trim()
+internal fun coreTitle(value: String): String {
+    val title = Normalizer.normalize(value, Normalizer.Form.NFKC).trim()
+    val withSuffixRemoved = stripVersionSuffix(title)
+    return withSuffixRemoved.replace(trailingBrackets, "").replace(featuredArtists, "").trim()
+        .ifBlank { title }
+}
+
+internal fun mainTitleIdentityKey(value: String): String = titleIdentityKey(coreTitle(value))
 
 internal fun textSimilarity(first: String, second: String): Double {
     val left = normalize(first)
@@ -126,37 +104,77 @@ internal fun textSimilarity(first: String, second: String): Double {
     )
 }
 
-internal fun versionTags(value: String): Set<String> {
-    val normalized = simplifiedChinese(Normalizer.normalize(value, Normalizer.Form.NFKC)).lowercase(Locale.ROOT)
-    return buildSet {
-        if (Regex("\\blive\\b|现场|ライヴ|ライブ").containsMatchIn(normalized)) add("live")
-        if (Regex("instrumental|伴奏|纯音[乐楽]|off\\s*vocal").containsMatchIn(normalized)) add("instrumental")
-        if (Regex("remix|リミックス").containsMatchIn(normalized)) add("remix")
-        if (Regex("acoustic|アコースティック").containsMatchIn(normalized)) add("acoustic")
-        if (Regex("karaoke|カラオケ").containsMatchIn(normalized)) add("karaoke")
+// These words identify versions in annotations, not in the main title (e.g. "Live and Let Die").
+private val versionPatterns = mapOf(
+    "live" to Regex("""(?<![a-z])live(?![a-z])|现场|演唱会|ライヴ|ライブ"""),
+    "instrumental" to Regex("""instrumental|伴奏|纯音[乐楽]|off\s*vocal"""),
+    "remix" to Regex("""(?<![a-z])(?:remix(?:ed)?|dj)(?![a-z])|リミックス|混音(?:版|版本)?"""),
+    "acoustic" to Regex("""acoustic|不插电|アコースティック"""),
+    "karaoke" to Regex("""karaoke|カラオケ"""),
+    "demo" to Regex("""(?<![a-z])demo(?![a-z])|小样"""),
+    "cover" to Regex("""(?<![a-z])cover(?![a-z])|翻唱""")
+)
+
+private fun normalizedVersionText(value: String) =
+    simplifiedChinese(Normalizer.normalize(value, Normalizer.Form.NFKC)).lowercase(Locale.ROOT)
+
+private fun stripVersionSuffix(title: String): String {
+    val separator = dashSeparator.findAll(title).lastOrNull()
+    if (separator != null) {
+        val suffix = normalizedVersionText(title.substring(separator.range.last + 1))
+        if (versionPatterns.values.any { it.containsMatchIn(suffix) }) return title.substring(0, separator.range.first)
     }
+    val suffix = bareVersionSuffix.find(title) ?: return title
+    return title.substring(0, suffix.range.first)
 }
 
-/** Missing Live metadata is common. Treat it as a preference when the recording agrees. */
-internal fun versionMatchPenalty(
-    track: String, artist: String, candidateTrack: String, candidateArtist: String,
-    expectedDurationMs: Long, candidateDurationMs: Long
-): Int? {
+private fun versionAnnotations(value: String): List<String> {
+    val title = normalizedVersionText(value).trim()
+    val stem = stripVersionSuffix(title)
+    val suffix = title.drop(stem.length).trim()
+    return listOfNotNull(trailingBrackets.find(stem)?.value, suffix.takeIf(String::isNotBlank))
+}
+
+internal fun versionTags(value: String): Set<String> {
+    val annotations = versionAnnotations(value)
+    return versionPatterns.filterValues { pattern -> annotations.any(pattern::containsMatchIn) }.keys
+}
+
+private val liveDecoration = Regex(
+    """(?<![a-z])(?:live|version|ver|at|from|in)(?![a-z])|现场|演唱会|巡演|ライヴ|ライブ|版本|版|站"""
+)
+
+private fun liveDetail(value: String): String {
+    val text = versionAnnotations(value).joinToString(" ") { annotation ->
+        bracketParts.findAll(annotation).map { it.value }.toList()
+            .filter { versionPatterns.getValue("live").containsMatchIn(it) }
+            .joinToString(" ").ifBlank { annotation }
+    }
+    return normalize(liveDecoration.replace(text, ""))
+}
+
+private val bracketParts = Regex("""\([^()]+\)|\[[^\[\]]+\]|【[^【】]+】""")
+private val artistSeparator = Regex("""[/、,&;＆，；]""")
+private val topicSuffix = Regex("""\s+-\s+topic\s*$""", RegexOption.IGNORE_CASE)
+
+private fun artistKeys(value: String): Set<String> = (value.split(artistSeparator) + value)
+    .map { normalize(it.replace(topicSuffix, "")) }.filter(String::isNotBlank).toSet()
+
+internal fun artistCreditsMatch(artist: String, candidateArtist: String): Boolean {
+    val wanted = artistKeys(artist)
+    return wanted.isNotEmpty() && artistKeys(candidateArtist).any { it in wanted }
+}
+
+internal fun artistIdentityMatches(artist: String, candidateArtist: String): Boolean =
+    artistCreditsMatch(artist, candidateArtist) ||
+        (containsCjk(artist) != containsCjk(candidateArtist) && latinSimilarity(artist, candidateArtist) >= 0.80)
+
+internal fun versionsMatch(track: String, candidateTrack: String): Boolean {
     val requested = versionTags(track)
-    val found = versionTags(candidateTrack)
-    if (requested == found) return 0
-    if (requested.isNotEmpty() || found != setOf("live")) return null
-    val title = titleIdentityKey(track)
-    if (title.isBlank() || title != titleIdentityKey(candidateTrack)) return null
-    val singer = normalize(artist)
-    val singers = candidateArtist.split(Regex("[/、,&;＆，；]"))
-    if (singer.isNotBlank() && singers.none { normalize(it) == singer }) return null
-    if (expectedDurationMs > 0L) {
-        if (candidateDurationMs <= 0L ||
-            kotlin.math.abs(expectedDurationMs - candidateDurationMs) > 8_000L) return null
-    } else if (singer.isBlank()) return null
-    // A small preference for matching labels must not outweigh an exact artist match.
-    return -2
+    if (requested != versionTags(candidateTrack)) return false
+    if ("live" !in requested) return true
+    val requestedDetail = liveDetail(track)
+    return requestedDetail.isBlank() || requestedDetail in liveDetail(candidateTrack)
 }
 
 internal fun searchResultLimit(track: String): Int {
@@ -164,74 +182,19 @@ internal fun searchResultLimit(track: String): Int {
     return if (searchableLength <= 3) 30 else 12
 }
 
-/**
- * Provider rank is useful evidence only when duration is very close. It is
- * deliberately combined with either the queried title or the artist, so a
- * random first result can never pass on rank alone.
- */
-private fun rankedSearchFallbackScore(
-    searchTrack: String,
-    artist: String,
-    candidateTrack: String,
-    candidateArtist: String,
-    expectedDurationMs: Long,
-    candidateDurationMs: Long,
-    resultIndex: Int,
-    isRematch: Boolean
-): Int {
-    if (expectedDurationMs <= 0L || candidateDurationMs <= 0L) return 0
-    val durationDelta = kotlin.math.abs(expectedDurationMs - candidateDurationMs)
-    if (durationDelta > 8_000L) return 0
-
-    val wantedTitle = titleIdentityKey(searchTrack)
-    val foundTitle = titleIdentityKey(candidateTrack)
-    val titleExact = wantedTitle.isNotBlank() && wantedTitle == foundTitle
-    val wantedArtist = normalize(artist)
-    val foundArtist = normalize(candidateArtist)
-    val artistStrong = wantedArtist.isNotBlank() && foundArtist.isNotBlank() &&
-        (wantedArtist == foundArtist || wantedArtist in foundArtist || foundArtist in wantedArtist ||
-            latinSimilarity(artist, candidateArtist) >= 0.58)
-    val durationBonus = durationScore(expectedDurationMs, candidateDurationMs)
-
-    // Handles provider-localized stage names and symbolic titles such as
-    // "MIREI" -> "當山みれい" and "^^", without accepting arbitrary hits.
-    if (titleExact && resultIndex <= 8 &&
-        (artistStrong || !(containsCjk(artist) && containsCjk(candidateArtist)))) {
-        return 82 + durationBonus - resultIndex.coerceAtMost(8)
-    }
-    // Handles localized titles such as "Till I Know What Love Is" ->
-    // "愛を知るまでは" when the artist, duration and top search rank agree.
-    if (artistStrong && resultIndex <= 2 &&
-        !(containsCjk(searchTrack) && containsCjk(candidateTrack)) &&
-        !isRematch) {
-        return 84 + durationBonus - resultIndex
-    }
-    return 0
-}
-
 internal fun matchScore(track: String, artist: String, candidateTrack: String, candidateArtist: String): Int {
-    val wantedTrack = normalize(track)
-    val foundTrack = normalize(candidateTrack)
-    val wantedArtist = normalize(artist)
-    val foundArtist = normalize(candidateArtist)
+    val wantedTrack = titleIdentityKey(track)
+    val foundTrack = titleIdentityKey(candidateTrack)
     if (wantedTrack.isBlank() || foundTrack.isBlank()) return 0
-    if (
-        wantedArtist.isNotBlank() &&
-        foundArtist.isNotBlank() &&
-        wantedArtist !in foundArtist &&
-        foundArtist !in wantedArtist
-    ) return 0
-
+    val artistScore = when {
+        artist.isBlank() -> 12
+        !artistCreditsMatch(artist, candidateArtist) -> return 0
+        normalize(artist.replace(topicSuffix, "")) == normalize(candidateArtist.replace(topicSuffix, "")) -> 20
+        else -> 19
+    }
     val titleScore = when {
         wantedTrack == foundTrack -> 80
-        wantedTrack.length >= 4 && (wantedTrack in foundTrack || foundTrack in wantedTrack) -> 62
-        commonPrefixRatio(wantedTrack, foundTrack) >= 0.72 -> 50
-        else -> 0
-    }
-    val artistScore = when {
-        wantedArtist.isBlank() -> 12
-        wantedArtist == foundArtist -> 20
-        wantedArtist.length >= 2 && (wantedArtist in foundArtist || foundArtist in wantedArtist) -> 17
+        mainTitleIdentityKey(track) == mainTitleIdentityKey(candidateTrack) -> 76
         else -> 0
     }
     return titleScore + artistScore
@@ -245,39 +208,32 @@ internal fun platformMatchScore(
     expectedDurationMs: Long = 0L,
     candidateDurationMs: Long = 0L
 ): Int {
+    val durationKnown = expectedDurationMs > 0L && candidateDurationMs > 0L
+    val durationDelta = if (durationKnown) kotlin.math.abs(expectedDurationMs - candidateDurationMs) else 0L
+    if (durationDelta > MAX_DURATION_DELTA_MS || !versionsMatch(track, candidateTrack)) return 0
     val strict = matchScore(track, artist, candidateTrack, candidateArtist)
-    val durationBonus = durationScore(expectedDurationMs, candidateDurationMs)
+    val durationBonus = when {
+        !durationKnown -> 0
+        durationDelta <= CLOSE_DURATION_DELTA_MS -> 12
+        else -> 8
+    }
     if (strict >= MIN_ACCEPTABLE_SCORE) return strict + durationBonus
 
-    val wantedTitle = titleIdentityKey(track)
-    val foundTitle = titleIdentityKey(candidateTrack)
-    val titleExact = wantedTitle.isNotBlank() && wantedTitle == foundTitle
-    val titleLatinSimilarity = latinSimilarity(track, candidateTrack)
-    val artistLatinSimilarity = latinSimilarity(artist, candidateArtist)
-    val durationReliable = expectedDurationMs > 0L && candidateDurationMs > 0L &&
-        kotlin.math.abs(expectedDurationMs - candidateDurationMs) <= 12_000L
-
-    if (!durationReliable) return strict
-    if (titleExact && artistLatinSimilarity >= 0.58) return 88 + durationBonus
-    if (titleLatinSimilarity >= 0.56 &&
-        (normalize(artist) == normalize(candidateArtist) || artistLatinSimilarity >= 0.58)
+    // Search order and a shared English subtitle are not identity evidence. A
+    // transliteration can still match when it changes script and the duration agrees.
+    if (!durationKnown || artist.isBlank()) return strict
+    if (mainTitleIdentityKey(track) == mainTitleIdentityKey(candidateTrack) &&
+        artistIdentityMatches(artist, candidateArtist)
     ) return 84 + durationBonus
+    if (artistCreditsMatch(artist, candidateArtist) &&
+        containsCjk(coreTitle(track)) != containsCjk(coreTitle(candidateTrack)) &&
+        latinSimilarity(coreTitle(track), coreTitle(candidateTrack)) >= 0.85
+    ) return 82 + durationBonus
     return strict
 }
 
 private fun containsCjk(value: String): Boolean =
-    Regex("[\\u3040-\\u30FF\\u3400-\\u9FFF\\uAC00-\\uD7AF]").containsMatchIn(value)
-
-private fun durationScore(expectedMs: Long, candidateMs: Long): Int {
-    if (expectedMs <= 0L || candidateMs <= 0L) return 0
-    return when (kotlin.math.abs(expectedMs - candidateMs)) {
-        in 0L..3_000L -> 12
-        in 3_001L..8_000L -> 8
-        in 8_001L..15_000L -> 4
-        in 15_001L..35_000L -> -5
-        else -> -25
-    }
-}
+    Regex("[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]").containsMatchIn(value)
 
 private fun latinSimilarity(first: String, second: String): Double {
     val left = normalize(latinTransliterator.get()!!.transliterate(first))
@@ -316,13 +272,6 @@ internal fun titleIdentityKey(value: String): String {
     return Normalizer.normalize(value, Normalizer.Form.NFKC)
         .lowercase(Locale.ROOT)
         .replace(Regex("\\s+"), "")
-}
-
-private fun commonPrefixRatio(first: String, second: String): Double {
-    val limit = minOf(first.length, second.length)
-    var same = 0
-    while (same < limit && first[same] == second[same]) same++
-    return same.toDouble() / maxOf(first.length, second.length).toDouble()
 }
 
 internal fun sameRecording(title: String, otherTitle: String, artist: String, otherArtist: String,

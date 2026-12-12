@@ -23,7 +23,7 @@ internal class LocalizedSongIdentity(private val http: LyricsProviderHttpClient)
         if (expectedDurationMs <= 0L) return null
         val cacheKey = listOf(track, artist, album, (expectedDurationMs / 2_000L).toString())
             .joinToString("\u0000") { normalize(it) }
-        identityCache[cacheKey]?.let { return it }
+        identityCache[cacheKey]?.takeIf { versionsMatch(track, it.track) }?.let { return it }
 
         val query = "$track $artist".trim()
         val url = "https://itunes.apple.com/search?term=${encode(query)}" +
@@ -46,12 +46,14 @@ internal class LocalizedSongIdentity(private val http: LyricsProviderHttpClient)
                 val durationDelta = kotlin.math.abs(expectedDurationMs - candidateDuration)
                 if (candidateTrack.isBlank() || candidateArtist.isBlank() || durationDelta > 15_000L) continue
 
-                val inputVersions = versionTags(track)
-                val candidateVersions = versionTags(candidateTrack)
-                val versionPenalty = if (candidateVersions.any { it !in inputVersions }) {
-                    versionMatchPenalty(track, artist, candidateTrack, candidateArtist,
-                        expectedDurationMs, candidateDuration) ?: continue
-                } else 0
+                if (!versionsMatch(track, candidateTrack)) continue
+                if (artist.isNotBlank() && !artistIdentityMatches(artist, candidateArtist)) continue
+
+                // A different localized title needs independent evidence from the same recording.
+                val sameAlbum = album.isNotBlank() && normalize(album) == normalize(candidateAlbum)
+                val confirmedAlternate = artist.isNotBlank() && sameAlbum && durationDelta <= 3_000L
+                if (!confirmedAlternate && platformMatchScore(track, artist, candidateTrack, candidateArtist,
+                        expectedDurationMs, candidateDuration) < MIN_ACCEPTABLE_SCORE) continue
 
                 val durationPoints = when (durationDelta) {
                     in 0L..3_000L -> 40
@@ -65,7 +67,7 @@ internal class LocalizedSongIdentity(private val http: LyricsProviderHttpClient)
                 add(
                     Pair(
                         Identity(candidateTrack, candidateArtist, candidateAlbum),
-                        durationPoints + titlePoints + artistPoints + albumPoints + rankPoints + versionPenalty
+                        durationPoints + titlePoints + artistPoints + albumPoints + rankPoints
                     )
                 )
             }

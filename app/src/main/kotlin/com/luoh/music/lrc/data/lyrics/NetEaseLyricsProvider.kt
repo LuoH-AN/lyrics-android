@@ -32,10 +32,7 @@ internal class NetEaseLyricsProvider(private val http: LyricsProviderHttpClient)
                 val match = firstJsonMatch(
                     songs,
                     track,
-                    searchTrack,
                     artist,
-                    allowRankFallback = plan.includesArtist,
-                    isRematch = excludedRecords != null,
                     expectedDurationMs = expectedDurationMs,
                     candidateDurationMs = { it.optLong("duration", it.optLong("dt", 0L)) },
                     isUsable = { item ->
@@ -62,7 +59,10 @@ internal class NetEaseLyricsProvider(private val http: LyricsProviderHttpClient)
 
                 if (cover.isBlank()) {
                     val detailUrl = "https://music.163.com/api/song/detail/?id=$songId&ids=[$songId]"
-                    val detail = runCatching { JSONObject(http.getText(detailUrl, headers)) }.getOrNull()
+                    val detail = runCatching { JSONObject(http.getText(detailUrl, headers)) }.onFailure { error ->
+                        error.rethrowCancellation()
+                        if (error.isProviderUnavailable()) throw error
+                    }.getOrNull()
                     val detailSong = detail?.optJSONArray("songs")?.optJSONObject(0)
                     cover = (detailSong?.optJSONObject("album") ?: detailSong?.optJSONObject("al"))
                         ?.optString("picUrl").orEmpty()
