@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -293,6 +294,7 @@ private fun PopSentenceContent(scenes: PopScenes, builder: PopSceneBuilder, posi
     connectCamera: Boolean = false) {
     val density = LocalDensity.current
     val densityPx = density.density
+    val hardwareAccelerated = LocalView.current.isHardwareAccelerated
     val classic = style.sizingMode == "classic"
     val translationStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = (appearance.translationSize * composition.captionScale).sp,
         lineHeight = (appearance.translationSize * composition.captionScale * 1.4f).sp, color = foreground.copy(alpha = .75f),
@@ -340,7 +342,7 @@ private fun PopSentenceContent(scenes: PopScenes, builder: PopSceneBuilder, posi
         val blurDp = if (allowMotion && durationMs > 0) {
             popTransitionBlurDp(style.stageStyle, fraction, entering)
         } else 0f
-        renderEffect = popOpticalBlurEffect(blurDp, densityPx)
+        renderEffect = if (hardwareAccelerated) popOpticalBlurEffect(blurDp, densityPx) else null
     }.then(if (entering) Modifier else Modifier.clearAndSetSemantics {})) {
         if (classic) ClassicPopLyricCanvas(scenes, builder, position, style, allowMotion, foreground, activeColor,
             bloomTint, darkBackground,
@@ -422,7 +424,7 @@ private fun PopLyricCanvas(scenes: PopScenes, position: State<Long>, style: PopL
                 }
             }
 
-            if (isCurrent && allowMotion) {
+            if (enteringSentence && isCurrent && allowMotion) {
                 drawPopStageAtmosphere(
                     stageStyle = stageStyle,
                     now = now,
@@ -442,7 +444,7 @@ private fun PopLyricCanvas(scenes: PopScenes, position: State<Long>, style: PopL
                 val token = page.timeline.tokens[index]
                 if (frame[4] <= 0f) {
                     // Subtle anticipatory pre-glow mist for upcoming words that already fit cleanly on stage.
-                    if (animated && PopStageStyle.showsPreLitMist(stageStyle) && !glyph.ink.isEmpty) {
+                    if (enteringSentence && animated && PopStageStyle.showsPreLitMist(stageStyle) && !glyph.ink.isEmpty) {
                         val untilStart = token.startMs - now
                         if (untilStart in 1L..650L) {
                             val gx = size.width / 2f + (glyph.slot.x - centerX) * fit

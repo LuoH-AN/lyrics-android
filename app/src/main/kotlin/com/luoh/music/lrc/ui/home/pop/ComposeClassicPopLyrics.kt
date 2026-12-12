@@ -116,7 +116,7 @@ internal fun ClassicPopLyricCanvas(
                 }
             }
 
-            if (isCurrent && allowMotion) {
+            if (enteringSentence && isCurrent && allowMotion) {
                 drawPopStageAtmosphere(
                     stageStyle = stageStyle,
                     now = now,

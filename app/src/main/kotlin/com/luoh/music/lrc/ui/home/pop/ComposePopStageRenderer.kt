@@ -288,15 +288,17 @@ internal fun DrawScope.drawStyledPopGlyph(
                 }
 
                 // Active / sweeping state:
-                // 1) Base body lifts smoothly from mist into readable translucent ink without dipping.
+                // 1) Base body lifts quickly on vocal onset from mist into readable translucent ink without dipping.
                 val mistFloor = if (isAmbient) {
                     if (darkBackground) 0.26f else 0.18f
                 } else {
                     if (darkBackground) 0.24f else 0.17f
                 }
-                val activeBaseTarget = if (darkBackground) 0.54f else 0.58f
+                val fadeMs = minOf(120L, entranceMs / 3).coerceAtLeast(1L)
+                val fadeT = smoothstep((elapsed.toFloat() / fadeMs).coerceIn(0f, 1f))
+                val activeBaseTarget = if (darkBackground) 0.56f else 0.62f
                 val baseBodyAlpha = if (hadPreLitMist) {
-                    (mistFloor + (activeBaseTarget - mistFloor) * enterT).coerceIn(0f, 1f)
+                    (mistFloor + (activeBaseTarget - mistFloor) * fadeT).coerceIn(0f, 1f)
                 } else {
                     (safeWordAlpha * activeBaseTarget).coerceIn(0f, 1f)
                 }
