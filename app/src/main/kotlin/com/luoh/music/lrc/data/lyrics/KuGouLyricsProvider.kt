@@ -3,6 +3,7 @@ package com.luoh.music.lrc.data.lyrics
 import com.luoh.music.lrc.data.lyrics.DirectLyricsRepository.Result
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 
 internal class KuGouLyricsProvider(private val http: LyricsProviderHttpClient) {
 
@@ -15,12 +16,24 @@ internal class KuGouLyricsProvider(private val http: LyricsProviderHttpClient) {
         val triedHashes = HashSet<String>()
         val triedDownloads = HashSet<String>()
         var attempts = 0
+        var requestFailure: IOException? = null
+
+        fun rememberFailure(error: Exception) {
+            error.rethrowCancellation()
+            if (error is IOException && (requestFailure == null ||
+                    (requestFailure !is LyricsHttpFailure && error is LyricsHttpFailure))) requestFailure = error
+        }
+
+        fun noCandidate(): Result? {
+            requestFailure?.let { throw it }
+            return null
+        }
+
         fun matching(title: String, singer: String, duration: Long, hash: String = ""): KuGouRecording? {
             if (title.isBlank()) return null
-            val versionPenalty = versionMatchPenalty(track, artist, title, singer, expectedDurationMs, duration) ?: return null
             if (expectedDurationMs > 0L && (duration <= 0L ||
                     kotlin.math.abs(expectedDurationMs - duration) > 8000L)) return null
-            val score = platformMatchScore(track, artist, title, singer, expectedDurationMs, duration) + versionPenalty
+            val score = platformMatchScore(track, artist, title, singer, expectedDurationMs, duration)
             return KuGouRecording(title, singer, duration, score, hash).takeIf { score >= MIN_ACCEPTABLE_SCORE }
         }
         fun duration(raw: Long, reference: Long): Long {
@@ -66,8 +79,11 @@ internal class KuGouLyricsProvider(private val http: LyricsProviderHttpClient) {
                 triedDownloads.add(downloadKey)
                 val root = try { JSONObject(http.getText((if (krc) "https://lyrics2.kugou.com/download" else "https://lyrics.kugou.com/download") +
                     "?fmt=${if (krc) "krc" else "lrc"}&charset=utf8&client=pc&ver=1&id=${encode(id)}&accesskey=${encode(key)}", headers))
-                } catch (error: InterruptedException) { throw error }
-                  catch (_: Exception) { continue }
+                } catch (error: Exception) {
+                    rememberFailure(error)
+                    if (!krc && error.isProviderUnavailable()) throw error
+                    continue
+                }
                 if (root.has("status") && root.optInt("status") != 200) continue
                 val encoded = root.optString("content")
                 if (encoded.isBlank() || encoded.equals("null", true)) continue
@@ -80,8 +96,10 @@ internal class KuGouLyricsProvider(private val http: LyricsProviderHttpClient) {
                         decoded.lineLyrics
                     } else Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
                         .decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
-                } catch (error: InterruptedException) { throw error }
-                  catch (_: Exception) { continue }
+                } catch (error: Exception) {
+                    error.rethrowCancellation()
+                    continue
+                }
                 if (!Regex("(?m)^\\[\\d+:\\d+(?:\\.\\d+)?]").containsMatchIn(lyrics) ||
                     !isUsableLyrics(lyrics) || isTitleOnlyLyrics(lyrics, track)) continue
                 return Result(lyrics = lyrics, wordLyrics = wordLyrics, durationMs = resolvedDuration, source = SOURCE,
@@ -107,11 +125,13 @@ internal class KuGouLyricsProvider(private val http: LyricsProviderHttpClient) {
                     "?ver=1&man=no&client=pc&lrctxt=1&hash=${encode(recording.hash)}" +
                     "&keyword=${encode("${recording.artist} - ${recording.title}")}&duration=${recording.durationMs}" +
                     "&album_audio_id=${encode(recording.albumAudioId)}", headers))
-                } catch (error: InterruptedException) { throw error }
-                  catch (_: Exception) { null }
+                } catch (error: Exception) {
+                    rememberFailure(error)
+                    null
+                }
                 rich?.let { download(it.optJSONArray("candidates") ?: JSONArray(), recording, krc = true) }
                     ?.let { return it }
-                if (attempts >= MAX_LYRIC_CANDIDATES_PER_QUERY) return null
+                if (attempts >= MAX_LYRIC_CANDIDATES_PER_QUERY) return noCandidate()
                 val found = JSONObject(http.getText("https://lyrics.kugou.com/search" +
                     "?ver=1&man=yes&client=pc&hash=${encode(recording.hash)}", headers))
                 download(found.optJSONArray("candidates") ?: JSONArray(), recording)?.let { return it }
@@ -119,17 +139,19 @@ internal class KuGouLyricsProvider(private val http: LyricsProviderHttpClient) {
             val query = if (plan.includesArtist) "${plan.track} - ${plan.artist}" else plan.track
             val rich = try { JSONObject(http.getText("https://krcs.kugou.com/search?ver=1&man=no&client=pc&lrctxt=1" +
                 "&keyword=${encode(query)}" + if (expectedDurationMs > 0L) "&duration=$expectedDurationMs" else "", headers))
-            } catch (error: InterruptedException) { throw error }
-              catch (_: Exception) { null }
+            } catch (error: Exception) {
+                rememberFailure(error)
+                null
+            }
             rich?.let { download(it.optJSONArray("candidates") ?: JSONArray(), null, krc = true) }
                 ?.let { return it }
-            if (attempts >= MAX_LYRIC_CANDIDATES_PER_QUERY) return null
+            if (attempts >= MAX_LYRIC_CANDIDATES_PER_QUERY) return noCandidate()
             val found = JSONObject(http.getText("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc" +
                 "&keyword=${encode(query)}" + if (expectedDurationMs > 0L) "&duration=$expectedDurationMs" else "", headers))
             download(found.optJSONArray("candidates") ?: JSONArray(), null)?.let { return it }
-            if (attempts >= MAX_LYRIC_CANDIDATES_PER_QUERY) return null
+            if (attempts >= MAX_LYRIC_CANDIDATES_PER_QUERY) return noCandidate()
         }
-        return null
+        return noCandidate()
     }
 
     companion object {

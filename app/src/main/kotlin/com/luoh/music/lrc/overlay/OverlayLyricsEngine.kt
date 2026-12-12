@@ -29,6 +29,8 @@ import com.luoh.music.lrc.data.lyrics.LyricOffsetMemory
 import com.luoh.music.lrc.data.lyrics.SharedLyricsCache
 import com.luoh.music.lrc.data.lyrics.SongSearchCorrections
 import com.luoh.music.lrc.data.lyrics.TemporaryCache
+import com.luoh.music.lrc.data.lyrics.isProviderUnavailable
+import com.luoh.music.lrc.data.lyrics.rethrowCancellation
 import com.luoh.music.lrc.data.translation.translationPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -292,7 +294,8 @@ internal class OverlayLyricsEngine(
                         durationMs.takeIf { it.isFinite() && it > 0 }?.toLong() ?: 0L, excluded)
                     result?.toJson() ?: JSONObject().put("error", context.getString(R.string.rematch_no_better_version))
                 } catch (error: Exception) {
-                    val cooling = error.message.orEmpty().contains("cool", ignoreCase = true)
+                    error.rethrowCancellation()
+                    val cooling = error.isProviderUnavailable()
                     JSONObject().put("error", if (cooling) context.getString(R.string.rematch_source_unavailable) else context.getString(R.string.rematch_failed))
                 }
                 mainHandler.post {
@@ -374,7 +377,8 @@ internal class OverlayLyricsEngine(
                 deliverLyricsResult(requestId, result)
 
                 if (needsRemoteCover && result.cover.isBlank()) {
-                    val cover = runCatching { coverLookup?.await().orEmpty() }.getOrDefault("")
+                    val cover = runCatching { coverLookup?.await().orEmpty() }
+                        .onFailure { it.rethrowCancellation() }.getOrDefault("")
                     if (cover.isNotBlank() && requestId == latestLyricsRequestId) {
                         deliverRemoteCover(requestId, cover)
                     }

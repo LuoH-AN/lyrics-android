@@ -43,7 +43,7 @@ internal class HomeLyricsLoader(private val context: Context) {
         cache.resolve(search.title, search.artist, album, durationMs, forceNetwork) {
             repository.resolveLyrics(search.title, search.artist, album, durationMs)
         }
-    }.getOrNull().toPayload()
+    }.onFailure { it.rethrowCancellation() }.getOrNull().toPayload()
 
     fun close() = repository.close()
 

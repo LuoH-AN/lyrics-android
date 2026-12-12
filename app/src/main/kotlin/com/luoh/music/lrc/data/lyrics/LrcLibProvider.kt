@@ -28,7 +28,7 @@ internal class LrcLibProvider(private val http: LyricsProviderHttpClient) {
             if (artistAliasCache.size >= 128) artistAliasCache.keys.firstOrNull()?.let(artistAliasCache::remove)
             artistAliasCache[key] = aliases.toSet()
             aliases.toSet()
-        }.getOrDefault(aliases)
+        }.onFailure { it.rethrowCancellation() }.getOrDefault(aliases)
     }
 
     fun query(track: String, artist: String, expectedDurationMs: Long, album: String = "", excludedRecords: Set<String> = emptySet()): Result? {
@@ -68,17 +68,13 @@ internal class LrcLibProvider(private val http: LyricsProviderHttpClient) {
                     kotlin.math.abs(expectedDurationMs - durationMs) > 8000L) continue
                 val candidateTrack = item.optString("trackName")
                 val candidateArtist = item.optString("artistName")
-                val aliasMatch = normalize(candidateArtist) in aliases
-                val versionPenalty = versionMatchPenalty(track, artist, candidateTrack,
-                    if (aliasMatch) artist else candidateArtist, expectedDurationMs, durationMs) ?: continue
-                if (broad && (!aliasMatch || titleIdentityKey(track) != titleIdentityKey(candidateTrack) ||
+                val aliasMatch = artistCreditsMatch(artist, candidateArtist) || normalize(candidateArtist) in aliases
+                if (broad && (!aliasMatch || mainTitleIdentityKey(track) != mainTitleIdentityKey(candidateTrack) ||
                         expectedDurationMs <= 0 || kotlin.math.abs(expectedDurationMs - durationMs) > 8000L)) continue
-                val score = maxOf(
-                    platformMatchScore(track, artist, candidateTrack, if (aliasMatch) artist else candidateArtist,
-                        expectedDurationMs, durationMs),
-                    platformMatchScore(plan.track, artist, candidateTrack, if (aliasMatch) artist else candidateArtist,
-                        expectedDurationMs, durationMs)
-                ) + versionPenalty + if (synced) 5 else 0
+                val match = platformMatchScore(track, artist, candidateTrack, if (aliasMatch) artist else candidateArtist,
+                    expectedDurationMs, durationMs)
+                if (match < MIN_ACCEPTABLE_SCORE) continue
+                val score = match + if (synced) 5 else 0
                 val result = Result(
                     lyrics = lyrics,
                     durationMs = durationMs,

@@ -6,9 +6,13 @@ import com.luoh.music.lrc.diagnostics.UsageAnalytics
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -17,6 +21,10 @@ import java.util.concurrent.TimeUnit
  * QQ Music and NetEase artwork are only used when the player did not publish one.
  */
 class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteArray)? = null) {
+    enum class SourceStatus { MATCH, NO_MATCH, HTTP_FAILURE, COOLDOWN, TIMEOUT, ERROR }
+
+    data class SourceOutcome(val source: String, val status: SourceStatus, val httpStatus: Int? = null)
+
     data class Result(
         val lyrics: String = "",
         val translatedLyrics: String = "",
@@ -28,7 +36,8 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         val title: String = "",
         val artist: String = "",
         val score: Int = 0,
-        val alternatives: List<Result> = emptyList()
+        val alternatives: List<Result> = emptyList(),
+        val sourceOutcomes: List<SourceOutcome> = emptyList()
     ) {
         private fun candidateJson(): JSONObject = JSONObject()
             .put("lyrics", lyrics)
@@ -49,8 +58,17 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
                 if (includePrimary) put(candidateJson())
                 alternatives.forEach { put(it.candidateJson()) }
             }
-        )
+        ).apply {
+            if (includePrimary && sourceOutcomes.isNotEmpty()) put("sourceOutcomes", JSONArray().apply {
+                sourceOutcomes.forEach { outcome ->
+                    put(JSONObject().put("source", outcome.source).put("status", outcome.status.name)
+                        .put("httpStatus", outcome.httpStatus))
+                }
+            })
+        }
     }
+
+    private data class SourceAttempt(val outcome: SourceOutcome, val candidate: Result? = null)
 
     private val http = LyricsProviderHttpClient(fetchBytes)
     private val lrcLib = LrcLibProvider(http)
@@ -96,13 +114,16 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         val startedAt = SystemClock.elapsedRealtime()
         return try {
             val result = resolveLyricsFromProviders(track, artist, album, expectedDurationMs, onPartial)
-            UsageAnalytics.lyricsLookup(result.source,
-                if (isUsableLyrics(result.lyrics)) UsageAnalytics.Result.SUCCESS else UsageAnalytics.Result.NOT_FOUND,
-                SystemClock.elapsedRealtime() - startedAt)
+            val status = when {
+                isUsableLyrics(result.lyrics) -> UsageAnalytics.Result.SUCCESS
+                result.sourceOutcomes.any { it.status != SourceStatus.NO_MATCH } -> UsageAnalytics.Result.ERROR
+                else -> UsageAnalytics.Result.NOT_FOUND
+            }
+            UsageAnalytics.lyricsLookup(result.source, status, SystemClock.elapsedRealtime() - startedAt)
             result
         } catch (error: Exception) {
             UsageAnalytics.lyricsLookup("",
-                if (error is InterruptedException || Thread.currentThread().isInterrupted)
+                if (error is InterruptedException || error is CancellationException || Thread.currentThread().isInterrupted)
                     UsageAnalytics.Result.CANCELLED else UsageAnalytics.Result.ERROR,
                 SystemClock.elapsedRealtime() - startedAt, UsageAnalytics.failure(error))
             throw error
@@ -123,15 +144,17 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         if (current.isNotEmpty() && !incomplete) return direct
         if (current.isNotEmpty()) onPartial(direct)
 
-        val identity = runCatching {
+        val identity = try {
             localizedIdentity.resolve(track, artist, album, expectedDurationMs)
-        }.onFailure { error ->
+        } catch (error: Exception) {
+            error.rethrowCancellation()
             Log.w(
                 LOG_TAG,
                 "Lyrics identity bridge failed for ${track.take(48)}: " +
                     "${error.javaClass.simpleName}: ${error.message.orEmpty().take(80)}"
             )
-        }.getOrNull() ?: return direct
+            null
+        } ?: return direct
         if (normalize(identity.track) == normalize(track) &&
             normalize(identity.artist) == normalize(artist)
         ) return direct
@@ -148,47 +171,54 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         val combined = (current + retried + retried.alternatives)
             .filter { isUsableLyrics(it.lyrics) }
             .sortedByDescending(::qualityRank).distinctBy { it.source }
-        val best = combined.firstOrNull() ?: return direct
-        return best.copy(alternatives = combined.drop(1).map { it.copy(alternatives = emptyList()) })
+        val mergedOutcomes = LinkedHashMap<String, SourceOutcome>().apply {
+            direct.sourceOutcomes.forEach { put(it.source, it) }
+            retried.sourceOutcomes.forEach { put(it.source, it) }
+        }.values.toList()
+        return (combined.firstOrNull() ?: Result()).copy(
+            alternatives = combined.drop(1).map { it.copy(alternatives = emptyList()) },
+            sourceOutcomes = mergedOutcomes
+        )
     }
 
     private fun resolveFromProviders(track: String, artist: String, expectedDurationMs: Long,
                                      sources: Set<String> = LYRIC_SOURCES, album: String = ""): Result {
         val available = ConcurrentHashMap<String, Result>()
         val remember: (Result) -> Unit = { result ->
-            available.compute(result.source) { _, previous ->
-                if (previous == null || qualityRank(result) > qualityRank(previous)) result else previous
+            if (result.score >= MIN_ACCEPTABLE_SCORE && isUsableLyrics(result.lyrics)) {
+                available.compute(result.source) { _, previous ->
+                    if (previous == null || qualityRank(result) > qualityRank(previous)) result else previous
+                }
             }
         }
-        val completion = ExecutorCompletionService<Result?>(executor)
-        val futures = listOfNotNull(
-            runCatching { completion.submit(Callable {
-                if (LrcLibProvider.SOURCE in sources) querySource("LRCLIB", track) { lrcLib.query(track, artist, expectedDurationMs, album) } else null
-            }) }.getOrNull(),
-            runCatching { completion.submit(Callable {
-                if (QqMusicLyricsProvider.SOURCE in sources) querySource("QQ", track) {
-                    qqMusic.query(track, artist, includeLyrics = true, expectedDurationMs, remember)
-                } else null
-            }) }.getOrNull(),
-            runCatching { completion.submit(Callable {
-                if (NetEaseLyricsProvider.SOURCE in sources) querySource("NetEase", track) {
-                    netEase.query(track, artist, includeLyrics = true, expectedDurationMs, remember)
-                } else null
-            }) }.getOrNull(),
-            runCatching { completion.submit(Callable {
-                if (KuGouLyricsProvider.SOURCE in sources) querySource("KuGou", track) {
-                    kuGou.query(track, artist, expectedDurationMs, remember)
-                } else null
-            }) }.getOrNull()
-        )
-        if (futures.isEmpty()) return Result()
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LYRICS_DEADLINE_MS)
+        val queries = linkedMapOf<String, () -> Result?>(
+            LrcLibProvider.SOURCE to { lrcLib.query(track, artist, expectedDurationMs, album) },
+            QqMusicLyricsProvider.SOURCE to { qqMusic.query(track, artist, true, expectedDurationMs, remember) },
+            NetEaseLyricsProvider.SOURCE to { netEase.query(track, artist, true, expectedDurationMs, remember) },
+            KuGouLyricsProvider.SOURCE to { kuGou.query(track, artist, expectedDurationMs, remember) }
+        ).filterKeys { it in sources }
+        if (queries.isEmpty() || executor.isShutdown) return Result()
+        val completion = ExecutorCompletionService<SourceAttempt>(executor)
+        val futures = mutableListOf<Future<SourceAttempt>>()
         val candidates = mutableListOf<Result>()
-        var completed = 0
+        val outcomes = mutableMapOf<String, SourceOutcome>()
         var firstCandidateAt = 0L
 
         try {
-            while (completed < futures.size) {
+            queries.forEach { (source, query) ->
+                try {
+                    futures += completion.submit(Callable { querySource(source, track, query) })
+                } catch (_: RejectedExecutionException) {
+                    outcomes[source] = SourceOutcome(source, SourceStatus.ERROR)
+                }
+            }
+            if (futures.isEmpty()) {
+                return Result(sourceOutcomes = queries.keys.map { source ->
+                    outcomes[source] ?: SourceOutcome(source, SourceStatus.ERROR)
+                })
+            }
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LYRICS_DEADLINE_MS)
+            while (outcomes.size < futures.size) {
                 val candidateDeadline = if (firstCandidateAt == 0L) {
                     deadline
                 } else {
@@ -197,11 +227,10 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
                 val remaining = candidateDeadline - System.nanoTime()
                 if (remaining <= 0L) break
                 val future = completion.poll(remaining, TimeUnit.NANOSECONDS) ?: break
-                completed++
-                val candidate = runCatching { future.get() }.getOrNull()
-                    ?.takeIf { isUsableLyrics(it.lyrics) && it.score >= MIN_ACCEPTABLE_SCORE }
-                if (candidate != null) {
-                    candidates += candidate
+                val attempt = future.awaitResult()
+                outcomes[attempt.outcome.source] = attempt.outcome
+                attempt.candidate?.let {
+                    candidates += it
                     if (firstCandidateAt == 0L) firstCandidateAt = System.nanoTime()
                 }
             }
@@ -211,10 +240,17 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         val ranked = (candidates + available.values.toList())
             .sortedByDescending(::qualityRank)
             .distinctBy { it.source }
-            .distinctBy { "${it.source}\u0000${it.lyrics}" }
-            .sortedByDescending(::qualityRank)
-        val primary = ranked.firstOrNull() ?: return Result()
-        return primary.copy(alternatives = ranked.drop(1))
+        val matchedSources = ranked.map { it.source }.toSet()
+        return (ranked.firstOrNull() ?: Result()).copy(
+            alternatives = ranked.drop(1),
+            sourceOutcomes = queries.keys.map { source ->
+                outcomes[source] ?: if (source in matchedSources) {
+                    SourceOutcome(source, SourceStatus.MATCH)
+                } else {
+                    SourceOutcome(source, SourceStatus.TIMEOUT)
+                }
+            }
+        )
     }
 
     fun resolveCover(track: String, artist: String): String {
@@ -236,7 +272,7 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
                 val remaining = deadline - System.nanoTime()
                 if (remaining <= 0L) return@repeat
                 val future = completion.poll(remaining, TimeUnit.NANOSECONDS) ?: return@repeat
-                val candidate = runCatching { future.get() }.getOrNull()
+                val candidate = runCatching { future.awaitResult() }.onFailure { it.rethrowCancellation() }.getOrNull()
                     ?.takeIf { it.cover.isNotBlank() && it.score >= MIN_ACCEPTABLE_SCORE }
                 if (candidate != null && (best == null || candidate.score > best!!.score)) {
                     best = candidate
@@ -255,31 +291,40 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         executor.shutdownNow()
     }
 
-    private fun querySource(source: String, track: String, block: () -> Result?): Result? {
+    private fun <T> Future<T>.awaitResult(): T = try {
+        get()
+    } catch (error: ExecutionException) {
+        throw error.cause ?: error
+    }
+
+    private fun querySource(source: String, track: String, block: () -> Result?): SourceAttempt {
         val startedAt = SystemClock.elapsedRealtime()
         return try {
-            val result = block()
+            val result = block()?.takeIf { isUsableLyrics(it.lyrics) && it.score >= MIN_ACCEPTABLE_SCORE }
             UsageAnalytics.lyricsResult(source,
-                if (result != null && isUsableLyrics(result.lyrics) && result.score >= MIN_ACCEPTABLE_SCORE)
-                    UsageAnalytics.Result.SUCCESS else UsageAnalytics.Result.NOT_FOUND,
+                if (result != null) UsageAnalytics.Result.SUCCESS else UsageAnalytics.Result.NOT_FOUND,
                 SystemClock.elapsedRealtime() - startedAt)
             Log.d(
                 LOG_TAG,
                 "Lyrics provider=$source track=${track.take(48)} " +
                     "candidate=${result != null} score=${result?.score ?: 0}"
             )
-            result
-        } catch (error: Throwable) {
-            if (error is InterruptedException) Thread.currentThread().interrupt()
-            UsageAnalytics.lyricsResult(source,
-                if (Thread.currentThread().isInterrupted) UsageAnalytics.Result.CANCELLED else UsageAnalytics.Result.ERROR,
-                SystemClock.elapsedRealtime() - startedAt, UsageAnalytics.failure(error))
+            SourceAttempt(SourceOutcome(source, if (result != null) SourceStatus.MATCH else SourceStatus.NO_MATCH), result)
+        } catch (error: Exception) {
+            error.rethrowCancellation()
+            UsageAnalytics.lyricsResult(source, UsageAnalytics.Result.ERROR, SystemClock.elapsedRealtime() - startedAt,
+                UsageAnalytics.failure(error))
             Log.w(
                 LOG_TAG,
                 "Lyrics provider=$source track=${track.take(48)} failed: " +
                     "${error.javaClass.simpleName}: ${error.message.orEmpty().take(80)}"
             )
-            null
+            val outcome = when (error) {
+                is LyricsHttpFailure -> SourceOutcome(source, SourceStatus.HTTP_FAILURE, error.status)
+                is LyricsProviderCooldown -> SourceOutcome(source, SourceStatus.COOLDOWN)
+                else -> SourceOutcome(source, SourceStatus.ERROR)
+            }
+            SourceAttempt(outcome)
         }
     }
 

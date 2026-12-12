@@ -2,9 +2,11 @@ package com.luoh.music.lrc.data.lyrics
 
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -12,6 +14,20 @@ internal const val USER_AGENT =
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
 
 internal fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
+
+internal class LyricsHttpFailure(val status: Int, val cooldownSeconds: Long? = null) : IOException(
+    if (cooldownSeconds == null) "HTTP $status" else "Provider status=$status; cooldown=${cooldownSeconds}s"
+)
+
+internal class LyricsProviderCooldown : IOException("Provider cooling down after request failure")
+
+internal fun Throwable.rethrowCancellation() {
+    if (this is CancellationException || this is InterruptedException) throw this
+    if (Thread.currentThread().isInterrupted) throw InterruptedException().apply { initCause(this@rethrowCancellation) }
+}
+
+internal fun Throwable.isProviderUnavailable(): Boolean =
+    this is LyricsProviderCooldown || (this is LyricsHttpFailure && cooldownSeconds != null)
 
 internal class LyricsProviderHttpClient(
     private val fetchBytes: ((String, Map<String, String>) -> ByteArray)?
@@ -29,15 +45,16 @@ internal class LyricsProviderHttpClient(
 
     private fun checkProvider(url: String) {
         if ((providerCooldown[providerKey(url)] ?: 0L) > System.nanoTime()) {
-            throw IllegalStateException("Provider cooling down after request failure")
+            throw LyricsProviderCooldown()
         }
     }
 
     private fun checkStatus(url: String, status: Int) {
         if (status == 405 || status == 429 || status == 503) {
             val seconds = if (status == 503) 15L else 60L
-            providerCooldown[providerKey(url)] = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
-            throw IllegalStateException("Provider status=$status; cooldown=${seconds}s")
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
+            providerCooldown.merge(providerKey(url), until, ::maxOf)
+            throw LyricsHttpFailure(status, seconds)
         }
     }
 
@@ -54,6 +71,7 @@ internal class LyricsProviderHttpClient(
         headers: Map<String, String>,
         fields: Map<String, String>
     ): String {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
         checkProvider(url)
         val body = fields.entries.joinToString("&") { (key, value) ->
             "${encode(key)}=${encode(value)}"
@@ -72,7 +90,7 @@ internal class LyricsProviderHttpClient(
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
             checkStatus(url, status)
-            if (status !in 200..299) throw IllegalStateException("HTTP $status")
+            if (status !in 200..299) throw LyricsHttpFailure(status)
             return connection.readBody().toString(Charsets.UTF_8)
         } finally {
             connection.disconnect()
@@ -95,7 +113,7 @@ internal class LyricsProviderHttpClient(
             headers.forEach(connection::setRequestProperty)
             val status = connection.responseCode
             checkStatus(url, status)
-            if (status !in 200..299) throw IllegalStateException("HTTP $status")
+            if (status !in 200..299) throw LyricsHttpFailure(status)
             return connection.readBody()
         } finally {
             connection.disconnect()
@@ -106,6 +124,7 @@ internal class LyricsProviderHttpClient(
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         while (true) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val count = input.read(buffer)
             if (count < 0) break
             if (output.size() + count > MAX_RESPONSE_BYTES) throw IllegalStateException("Response too large")
