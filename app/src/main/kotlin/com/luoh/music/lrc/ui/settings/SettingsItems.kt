@@ -274,8 +274,8 @@ internal fun SettingsSegmentedItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(if (enabled) 1f else 0.38f)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SettingsLeadingIcon(icon)
@@ -327,39 +327,36 @@ internal fun SegmentedPillBar(
         ) {
             options.forEach { (value, label) ->
                 val isSelected = value == selected
-                Surface(
-                    shape = RoundedCornerShape(11.dp),
-                    color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                val pillShape = RoundedCornerShape(11.dp)
+                Box(
                     modifier = (if (fillWidth) Modifier.weight(1f) else Modifier)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(pillShape)
+                        .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                         .selectable(
                             selected = isSelected,
                             enabled = enabled,
                             role = Role.RadioButton,
                             onClick = { onSelect(value) },
-                        ),
-                ) {
-                    Box(
-                        modifier = Modifier.padding(
-                            horizontal = if (fillWidth) 8.dp else 12.dp,
+                        )
+                        .padding(
+                            horizontal = if (fillWidth) 8.dp else 10.dp,
                             vertical = 7.dp,
                         ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            ),
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

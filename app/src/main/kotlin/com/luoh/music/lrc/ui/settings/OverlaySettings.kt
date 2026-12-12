@@ -283,7 +283,7 @@ internal fun DesktopAppearanceSettings(context: Context, prefs: SharedPreference
 
     SettingsGroup(
         title = context.getString(R.string.position_and_controls),
-        bottomPadding = 20.dp,
+        bottomPadding = 16.dp,
         items = listOf(
             { DesktopPositionSettingsItem(context, prefs) },
             { DesktopNotificationSettingsItem(context) },
@@ -292,7 +292,7 @@ internal fun DesktopAppearanceSettings(context: Context, prefs: SharedPreference
 
     SettingsGroup(
         title = context.getString(R.string.lyrics_preview),
-        bottomPadding = 20.dp,
+        bottomPadding = 16.dp,
         items = listOf({
             val foreground = OverlayAppearance.parseColor(color)
             val backgroundColor = Color(OverlayAppearance.backgroundColor(background, foreground, opacity))
@@ -362,6 +362,7 @@ internal fun DesktopAppearanceSettings(context: Context, prefs: SharedPreference
                         OverlayAppearance.RIGHT to context.getString(R.string.right),
                     ),
                     icon = Icons.Default.FormatAlignLeft,
+                    inline = true,
                 ) {
                     prefs.edit().putString(OverlayAppearance.PREF_ALIGNMENT, it).apply()
                     refreshAppearance()

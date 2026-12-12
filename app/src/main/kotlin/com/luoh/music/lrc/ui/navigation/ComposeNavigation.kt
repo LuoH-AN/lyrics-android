@@ -226,18 +226,18 @@ private fun SettingsTwoPane(navigator:ComposeNavigator) {
     val parentActive=LocalSettingsScrollRetentionActive.current
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.width(380.dp).fillMaxHeight().clip(RoundedCornerShape(topEnd=24.dp,bottomEnd=24.dp)).background(MaterialTheme.colorScheme.background)) {
-            Row(Modifier.fillMaxWidth().padding(start=16.dp,end=20.dp,top=WindowInsets.statusBars.asPaddingValues().calculateTopPadding()+12.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start=16.dp,end=20.dp,top=WindowInsets.statusBars.asPaddingValues().calculateTopPadding()+8.dp,bottom=4.dp),verticalAlignment=Alignment.CenterVertically) {
                 CircularBackButton(navigator::dismiss,contentDescription=context.getString(R.string.back))
                 Spacer(Modifier.width(14.dp));Text(context.getString(R.string.settings),style=MaterialTheme.typography.headlineSmall)
             }
-            LazyColumn(state=listState,contentPadding=PaddingValues(start=12.dp,end=12.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            LazyColumn(state=listState,contentPadding=PaddingValues(start=12.dp,end=12.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
                 categoryGroups.forEachIndexed { index, group ->
                     item(key = "group:${group.key}") {
                         Text(
                             text = stringResource(group.title),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 16.dp, top = if (index == 0) 4.dp else 10.dp, bottom = 2.dp),
+                            modifier = Modifier.padding(start = 14.dp, top = if (index == 0) 2.dp else 6.dp, bottom = 1.dp),
                         )
                     }
                     items(group.categories, key = { it.key }) { category ->
@@ -318,10 +318,10 @@ private fun SettingsNavigationItem(
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(imageVector=category.icon,contentDescription=null,modifier=Modifier.size(20.dp),tint=iconColor)
+            Icon(imageVector=category.icon,contentDescription=null,modifier=Modifier.size(19.dp),tint=iconColor)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -329,10 +329,11 @@ private fun SettingsNavigationItem(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     color = primaryContentColor,
+                    maxLines = 1,
                 )
                 Text(
                     text = stringResource(category.summary),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = supportingContentColor,
                     maxLines = 1,
                 )
