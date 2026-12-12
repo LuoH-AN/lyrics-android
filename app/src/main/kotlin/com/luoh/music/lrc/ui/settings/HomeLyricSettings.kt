@@ -2,25 +2,20 @@ package com.luoh.music.lrc.ui.settings
 
 import android.content.Context
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -32,7 +27,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +41,7 @@ import com.luoh.music.lrc.ui.home.pop.PopLyricPreview
 import com.luoh.music.lrc.ui.home.pop.PopLyricSchemes
 import com.luoh.music.lrc.ui.home.pop.PopLyricsPrefs
 import com.luoh.music.lrc.ui.home.pop.PopLyricsStyle
+import com.luoh.music.lrc.ui.home.pop.PopStageStyle
 import com.luoh.music.lrc.ui.icons.filled.BlurOn
 import com.luoh.music.lrc.ui.icons.filled.Contrast
 import com.luoh.music.lrc.ui.icons.filled.FormatAlignLeft
@@ -62,11 +57,6 @@ import com.luoh.music.lrc.ui.icons.filled.TextFields
 import com.luoh.music.lrc.ui.icons.filled.Timeline
 import com.luoh.music.lrc.ui.icons.filled.Translate
 import com.luoh.music.lrc.ui.navigation.ComposeRoute
-
-private const val POP_TAB_LAYOUT = "layout"
-private const val POP_TAB_ENTRANCE = "entrance"
-private const val POP_TAB_CAMERA = "camera"
-private const val POP_TAB_TRANSITION = "transition"
 
 @Composable
 internal fun HomeAlignmentSettings(
@@ -89,7 +79,7 @@ internal fun HomeAlignmentSettings(
         title = context.getString(R.string.display_mode),
         bottomPadding = 20.dp,
         items = listOf({
-            SettingsSegmentedItem(
+            SettingsChoiceItem(
                 title = context.getString(R.string.lyrics_display_mode),
                 selected = displayMode,
                 options = listOf(
@@ -97,21 +87,12 @@ internal fun HomeAlignmentSettings(
                     HomeLyricsPrefs.POP to context.getString(R.string.animated),
                 ),
                 icon = Icons.Default.Lyrics,
-                inline = true,
             ) { HomeLyricsPrefs.saveDisplayMode(context, it) }
         }),
     )
 
     if (displayMode == HomeLyricsPrefs.POP) {
-        PopLyricSettings(context, revision, previewPinned, onPinPreview)
-        HomeTypographySettings(
-            context = context,
-            appearance = appearance,
-            alignment = null,
-            showPreview = false,
-            onAlignmentChange = {},
-            onStyleChange = ::saveStyle,
-        )
+        PopLyricSettings(context, revision, appearance, previewPinned, onPinPreview, ::saveStyle)
     } else {
         ScrollingLyricSettings(context, revision, appearance, onNavigate)
         HomeTypographySettings(
@@ -147,6 +128,18 @@ internal fun HomeAlignmentSettings(
 }
 
 @Composable
+private fun rememberFontWeightOptions(context: Context) = remember(context) {
+    listOf(
+        "300" to context.getString(R.string.font_weight_light),
+        "400" to context.getString(R.string.regular),
+        "500" to context.getString(R.string.medium),
+        "600" to context.getString(R.string.semi_bold),
+        "700" to context.getString(R.string.bold),
+        "800" to context.getString(R.string.extra_bold),
+    )
+}
+
+@Composable
 private fun HomeTypographySettings(
     context: Context,
     appearance: HomeLyricAppearance,
@@ -155,16 +148,7 @@ private fun HomeTypographySettings(
     onAlignmentChange: (String) -> Unit,
     onStyleChange: ((HomeLyricAppearance) -> HomeLyricAppearance) -> Unit,
 ) {
-    val weights = remember(context) {
-        listOf(
-            "300" to context.getString(R.string.font_weight_light),
-            "400" to context.getString(R.string.regular),
-            "500" to context.getString(R.string.medium),
-            "600" to context.getString(R.string.semi_bold),
-            "700" to context.getString(R.string.bold),
-            "800" to context.getString(R.string.extra_bold),
-        )
-    }
+    val weights = rememberFontWeightOptions(context)
     SettingsGroup(
         title = context.getString(R.string.lyrics_text),
         items = buildList<@Composable () -> Unit> {
@@ -205,7 +189,7 @@ private fun HomeTypographySettings(
             }
             if (alignment != null) {
                 add {
-                    SettingsSegmentedItem(
+                    SettingsChoiceItem(
                         title = context.getString(R.string.alignment),
                         selected = alignment,
                         options = listOf(
@@ -237,7 +221,7 @@ private fun HomeTypographySettings(
                 ) { value -> onStyleChange { it.copy(translationSize = value) } }
             }
             add {
-                SettingsChipGroupItem(
+                SettingsChoiceItem(
                     title = context.getString(R.string.font_weight),
                     selected = appearance.fontWeight.toString(),
                     options = weights,
@@ -262,13 +246,14 @@ private fun HomeTypographySettings(
 private fun PopLyricSettings(
     context: Context,
     revision: Int,
+    appearance: HomeLyricAppearance,
     previewPinned: Boolean = false,
     onPinPreview: () -> Unit = {},
+    onAppearanceChange: ((HomeLyricAppearance) -> HomeLyricAppearance) -> Unit,
 ) {
     val style = remember(revision) { PopLyricsPrefs.style(context) }
-    val appearance = remember(revision) { HomeLyricsPrefs.appearance(context) }
-    var activeTab by rememberSaveable { mutableStateOf(POP_TAB_LAYOUT) }
-    var showSpacingDetails by rememberSaveable { mutableStateOf(false) }
+    val weights = rememberFontWeightOptions(context)
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
 
     fun save(change: (PopLyricsStyle) -> PopLyricsStyle) {
         PopLyricsPrefs.save(context, change(PopLyricsPrefs.style(context)).copy(preset = "custom"))
@@ -282,53 +267,95 @@ private fun PopLyricSettings(
         )
     }
 
-    PopSchemeSettings(context, revision, style, appearance)
+    PopStyleAndSchemeSettings(context, revision, style, appearance)
 
-    val tuningItems = buildList<@Composable () -> Unit> {
-        add {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-                SegmentedPillBar(
-                    selected = activeTab,
+    // Everyday controls: clean, minimal, all choices via anchored capsule dropdowns.
+    SettingsGroup(
+        title = context.getString(R.string.pop_basics),
+        items = listOf(
+            {
+                SettingsChoiceItem(
+                    title = context.getString(R.string.motion_intensity),
+                    selected = style.motionStrength,
                     options = listOf(
-                        POP_TAB_LAYOUT to context.getString(R.string.layout),
-                        POP_TAB_ENTRANCE to context.getString(R.string.pop_tab_entrance),
-                        POP_TAB_CAMERA to context.getString(R.string.camera),
-                        POP_TAB_TRANSITION to context.getString(R.string.pop_tab_transition),
+                        "gentle" to context.getString(R.string.low),
+                        "balanced" to context.getString(R.string.motion_intensity_medium),
+                        "strong" to context.getString(R.string.high),
                     ),
-                    onSelect = { activeTab = it },
+                    icon = Icons.Default.Speed,
+                ) { value -> save { it.copy(motionStrength = value) } }
+            },
+            {
+                SettingsChoiceItem(
+                    title = context.getString(R.string.reveal_unit),
+                    selected = style.reveal,
+                    options = listOf(
+                        "word" to context.getString(R.string.word_by_word),
+                        "character" to context.getString(R.string.character_by_character),
+                    ),
+                    icon = Icons.Default.TextFields,
+                ) { value -> save { it.copy(reveal = value) } }
+            },
+            {
+                SettingsSliderItem(
+                    title = context.getString(R.string.original_text_size),
+                    value = appearance.fontSize,
+                    range = 16..48,
+                    unit = "sp",
+                    icon = Icons.Default.FormatSize,
+                ) { value -> onAppearanceChange { it.copy(fontSize = value) } }
+            },
+            {
+                SettingsSliderItem(
+                    title = context.getString(R.string.translation_text_size),
+                    value = appearance.translationSize,
+                    range = 12..32,
+                    unit = "sp",
+                    icon = Icons.Default.Translate,
+                ) { value -> onAppearanceChange { it.copy(translationSize = value) } }
+            },
+            {
+                SettingsChoiceItem(
+                    title = context.getString(R.string.font_weight),
+                    selected = appearance.fontWeight.toString(),
+                    options = weights,
+                    icon = Icons.Default.TextFields,
+                ) { value -> onAppearanceChange { it.copy(fontWeight = value.toInt()) } }
+            },
+            {
+                SettingsSliderItem(
+                    title = context.getString(R.string.line_spacing),
+                    value = appearance.lineSpacing,
+                    range = 0..28,
+                    step = 2,
+                    unit = "dp",
+                    icon = Icons.Default.FormatAlignLeft,
+                ) { value -> onAppearanceChange { it.copy(lineSpacing = value) } }
+            },
+        ),
+    )
+
+    // Collapsible power-user section: keeps the page calm while preserving full control.
+    SettingsGroup(
+        title = context.getString(R.string.pop_advanced_tuning),
+        items = buildList<@Composable () -> Unit> {
+            add {
+                SettingsItem(
+                    headlineContent = { Text(context.getString(R.string.pop_advanced_tuning)) },
+                    leadingContent = { SettingsLeadingIcon(Icons.Default.Layers) },
+                    trailingContent = {
+                        Icon(
+                            imageVector = if (showAdvanced) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    modifier = Modifier.clickable { showAdvanced = !showAdvanced },
                 )
             }
-        }
-        when (activeTab) {
-            POP_TAB_LAYOUT -> {
+            if (showAdvanced) {
                 add {
-                    SettingsChipGroupItem(
-                        title = context.getString(R.string.layout),
-                        selected = style.layout,
-                        options = listOf(
-                            "staggered" to context.getString(R.string.staggered),
-                            "centered" to context.getString(R.string.centered),
-                            "stairs" to context.getString(R.string.stepped),
-                            "wave" to context.getString(R.string.wave),
-                            "random" to context.getString(R.string.random),
-                        ),
-                        icon = Icons.Default.FormatAlignLeft,
-                    ) { value -> save { it.copy(layout = value) } }
-                }
-                add {
-                    SettingsSegmentedItem(
-                        title = context.getString(R.string.reveal_unit),
-                        selected = style.reveal,
-                        options = listOf(
-                            "word" to context.getString(R.string.word_by_word),
-                            "character" to context.getString(R.string.character_by_character),
-                        ),
-                        icon = Icons.Default.TextFields,
-                        inline = true,
-                    ) { value -> save { it.copy(reveal = value) } }
-                }
-                add {
-                    SettingsSegmentedItem(
+                    SettingsChoiceItem(
                         title = context.getString(R.string.text_sizing),
                         selected = style.sizingMode,
                         options = listOf(
@@ -336,7 +363,6 @@ private fun PopLyricSettings(
                             "classic" to context.getString(R.string.fixed),
                         ),
                         icon = Icons.Default.FormatSize,
-                        inline = true,
                     ) { value -> save { it.copy(sizingMode = value) } }
                 }
                 if (style.sizingMode == "focus") {
@@ -362,6 +388,32 @@ private fun PopLyricSettings(
                     }
                 }
                 add {
+                    SettingsChoiceItem(
+                        title = context.getString(R.string.layout),
+                        selected = style.layout,
+                        options = listOf(
+                            "centered" to context.getString(R.string.centered),
+                            "staggered" to context.getString(R.string.staggered),
+                            "stairs" to context.getString(R.string.stepped),
+                            "wave" to context.getString(R.string.wave),
+                            "random" to context.getString(R.string.random),
+                        ),
+                        icon = Icons.Default.FormatAlignLeft,
+                    ) { value -> save { it.copy(layout = value) } }
+                }
+                if (style.layout != "centered") {
+                    add {
+                        SettingsSliderItem(
+                            title = context.getString(R.string.stagger_amount),
+                            value = style.staggerPercent,
+                            range = 0..200,
+                            step = 10,
+                            unit = "%",
+                            icon = Icons.Default.Layers,
+                        ) { value -> save { it.copy(staggerPercent = value) } }
+                    }
+                }
+                add {
                     SettingsSwitchItem(
                         title = context.getString(R.string.split_lyrics_into_pages),
                         icon = Icons.Default.Lyrics,
@@ -379,137 +431,13 @@ private fun PopLyricSettings(
                         ) { value -> save { it.copy(pageLength = value) } }
                     }
                 }
-                if (style.layout != "centered") {
-                    add {
-                        SettingsSliderItem(
-                            title = context.getString(R.string.stagger_amount),
-                            value = style.staggerPercent,
-                            range = 0..200,
-                            step = 10,
-                            unit = "%",
-                            icon = Icons.Default.Layers,
-                        ) { value -> save { it.copy(staggerPercent = value) } }
-                    }
-                }
                 add {
-                    SettingsSliderItem(
-                        title = context.getString(R.string.horizontal_padding),
-                        value = style.stagePaddingDp,
-                        range = 8..40,
-                        step = 2,
-                        unit = "dp",
-                        icon = Icons.Default.FormatAlignLeft,
-                    ) { value -> save { it.copy(stagePaddingDp = value) } }
-                }
-                add {
-                    SettingsSliderItem(
-                        title = context.getString(R.string.line_width),
-                        value = style.lineWidthPercent,
-                        range = 60..140,
-                        step = 5,
-                        unit = "%",
-                        icon = Icons.Default.FormatAlignLeft,
-                    ) { value -> save { it.copy(lineWidthPercent = value) } }
-                }
-                add {
-                    SettingsItem(
-                        headlineContent = { Text(context.getString(R.string.spacing_and_translation_details)) },
-                        leadingContent = { SettingsLeadingIcon(Icons.Default.Translate) },
-                        trailingContent = {
-                            Icon(
-                                imageVector = if (showSpacingDetails) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        modifier = Modifier.clickable { showSpacingDetails = !showSpacingDetails },
-                    )
-                }
-                if (showSpacingDetails) {
-                    add {
-                        SettingsSwitchItem(
-                            title = context.getString(R.string.group_phrases),
-                            icon = Icons.Default.TextFields,
-                            checked = style.semanticGrouping,
-                        ) { value -> save { it.copy(semanticGrouping = value) } }
-                    }
-                    add {
-                        SettingsSwitchItem(
-                            title = context.getString(R.string.dynamic_spacing),
-                            icon = Icons.Default.FormatSize,
-                            checked = style.dynamicSpacing,
-                        ) { value -> save { it.copy(dynamicSpacing = value) } }
-                    }
-                    add {
-                        SettingsSliderItem(
-                            title = context.getString(R.string.spacing_within_phrases),
-                            value = style.innerGapDp,
-                            range = 0..12,
-                            unit = "dp",
-                            icon = Icons.Default.TextFields,
-                        ) { value -> save { it.copy(innerGapDp = value) } }
-                    }
-                    add {
-                        SettingsSliderItem(
-                            title = context.getString(R.string.spacing_between_phrases),
-                            value = style.groupGapDp,
-                            range = 0..24,
-                            unit = "dp",
-                            icon = Icons.Default.TextFields,
-                        ) { value -> save { it.copy(groupGapDp = value) } }
-                    }
-                    add {
-                        SettingsSliderItem(
-                            title = context.getString(R.string.line_spacing_multiplier),
-                            value = style.rowGapPercent,
-                            range = 0..250,
-                            step = 10,
-                            unit = "%",
-                            icon = Icons.Default.FormatAlignLeft,
-                        ) { value -> save { it.copy(rowGapPercent = value) } }
-                    }
-                    add {
-                        SettingsSliderItem(
-                            title = context.getString(R.string.translation_spacing),
-                            value = style.translationGapDp,
-                            range = 4..28,
-                            step = 2,
-                            unit = "dp",
-                            icon = Icons.Default.Translate,
-                        ) { value -> save { it.copy(translationGapDp = value) } }
-                    }
-                    add {
-                        SettingsSliderItem(
-                            title = context.getString(R.string.maximum_translation_lines),
-                            value = style.translationMaxLines,
-                            range = 1..4,
-                            unit = context.getString(R.string.lines_unit),
-                            icon = Icons.Default.Translate,
-                        ) { value -> save { it.copy(translationMaxLines = value) } }
-                    }
-                }
-            }
-
-            POP_TAB_ENTRANCE -> {
-                add {
-                    SettingsSegmentedItem(
-                        title = context.getString(R.string.motion_intensity),
-                        selected = style.motionStrength,
-                        options = listOf(
-                            "gentle" to context.getString(R.string.low),
-                            "balanced" to context.getString(R.string.motion_intensity_medium),
-                            "strong" to context.getString(R.string.high),
-                        ),
-                        icon = Icons.Default.Speed,
-                    ) { value -> save { it.copy(motionStrength = value) } }
-                }
-                add {
-                    SettingsChipGroupItem(
+                    SettingsChoiceItem(
                         title = context.getString(R.string.entrance_effect),
                         selected = style.entrance,
                         options = listOf(
-                            "scatter" to context.getString(R.string.multi_directional),
                             "rise" to context.getString(R.string.rise),
+                            "scatter" to context.getString(R.string.multi_directional),
                             "zoom" to context.getString(R.string.zoom),
                             "converge" to context.getString(R.string.converge),
                             "disperse" to context.getString(R.string.disperse),
@@ -577,11 +505,8 @@ private fun PopLyricSettings(
                         icon = Icons.Default.Sync,
                     ) { value -> save { it.copy(sustainShakePercent = value) } }
                 }
-            }
-
-            POP_TAB_CAMERA -> {
                 add {
-                    SettingsChipGroupItem(
+                    SettingsChoiceItem(
                         title = context.getString(R.string.camera_motion),
                         selected = style.camera,
                         options = listOf(
@@ -618,41 +543,7 @@ private fun PopLyricSettings(
                     }
                 }
                 add {
-                    SettingsSwitchItem(
-                        title = context.getString(R.string.loop_zoom),
-                        icon = Icons.Default.Sync,
-                        checked = style.breathing,
-                    ) { value -> save { it.copy(breathing = value) } }
-                }
-                add {
-                    SettingsSwitchItem(
-                        title = context.getString(R.string.adaptive_intensity),
-                        summary = context.getString(R.string.use_less_motion_on_fast_lines),
-                        icon = Icons.Default.Timeline,
-                        checked = style.adaptiveEmphasis,
-                    ) { value -> save { it.copy(adaptiveEmphasis = value) } }
-                }
-                add {
-                    SettingsSwitchItem(
-                        title = context.getString(R.string.limit_combined_effects),
-                        summary = context.getString(R.string.reduce_movement_when_effects_overlap),
-                        icon = Icons.Default.Layers,
-                        checked = style.coordinateMotion,
-                    ) { value -> save { it.copy(coordinateMotion = value) } }
-                }
-                add {
-                    SettingsSwitchItem(
-                        title = context.getString(R.string.match_motion_direction),
-                        summary = context.getString(R.string.use_the_camera_direction_for_transitions),
-                        icon = Icons.Default.Sync,
-                        checked = style.flowTransitions,
-                    ) { value -> save { it.copy(flowTransitions = value) } }
-                }
-            }
-
-            else -> {
-                add {
-                    SettingsChipGroupItem(
+                    SettingsChoiceItem(
                         title = context.getString(R.string.line_transition),
                         selected = style.transition,
                         options = listOf(
@@ -668,7 +559,7 @@ private fun PopLyricSettings(
                 }
                 if (style.transition in listOf("slide", "random")) {
                     add {
-                        SettingsChipGroupItem(
+                        SettingsChoiceItem(
                             title = context.getString(R.string.slide_direction),
                             selected = style.pushDirection,
                             options = listOf(
@@ -715,6 +606,94 @@ private fun PopLyricSettings(
                     ) { value -> save { it.copy(passedOpacityPercent = value) } }
                 }
                 add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.horizontal_padding),
+                        value = style.stagePaddingDp,
+                        range = 8..40,
+                        step = 2,
+                        unit = "dp",
+                        icon = Icons.Default.FormatAlignLeft,
+                    ) { value -> save { it.copy(stagePaddingDp = value) } }
+                }
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.line_width),
+                        value = style.lineWidthPercent,
+                        range = 60..140,
+                        step = 5,
+                        unit = "%",
+                        icon = Icons.Default.FormatAlignLeft,
+                    ) { value -> save { it.copy(lineWidthPercent = value) } }
+                }
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.spacing_within_phrases),
+                        value = style.innerGapDp,
+                        range = 0..12,
+                        unit = "dp",
+                        icon = Icons.Default.TextFields,
+                    ) { value -> save { it.copy(innerGapDp = value) } }
+                }
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.spacing_between_phrases),
+                        value = style.groupGapDp,
+                        range = 0..24,
+                        unit = "dp",
+                        icon = Icons.Default.TextFields,
+                    ) { value -> save { it.copy(groupGapDp = value) } }
+                }
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.line_spacing_multiplier),
+                        value = style.rowGapPercent,
+                        range = 0..250,
+                        step = 10,
+                        unit = "%",
+                        icon = Icons.Default.FormatAlignLeft,
+                    ) { value -> save { it.copy(rowGapPercent = value) } }
+                }
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.translation_spacing),
+                        value = style.translationGapDp,
+                        range = 4..28,
+                        step = 2,
+                        unit = "dp",
+                        icon = Icons.Default.Translate,
+                    ) { value -> save { it.copy(translationGapDp = value) } }
+                }
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.maximum_translation_lines),
+                        value = style.translationMaxLines,
+                        range = 1..4,
+                        unit = context.getString(R.string.lines_unit),
+                        icon = Icons.Default.Translate,
+                    ) { value -> save { it.copy(translationMaxLines = value) } }
+                }
+                add {
+                    SettingsSwitchItem(
+                        title = context.getString(R.string.loop_zoom),
+                        icon = Icons.Default.Sync,
+                        checked = style.breathing,
+                    ) { value -> save { it.copy(breathing = value) } }
+                }
+                add {
+                    SettingsSwitchItem(
+                        title = context.getString(R.string.group_phrases),
+                        icon = Icons.Default.TextFields,
+                        checked = style.semanticGrouping,
+                    ) { value -> save { it.copy(semanticGrouping = value) } }
+                }
+                add {
+                    SettingsSwitchItem(
+                        title = context.getString(R.string.dynamic_spacing),
+                        icon = Icons.Default.FormatSize,
+                        checked = style.dynamicSpacing,
+                    ) { value -> save { it.copy(dynamicSpacing = value) } }
+                }
+                add {
                     SettingsSwitchItem(
                         title = context.getString(R.string.adaptive_duration),
                         summary = context.getString(R.string.shorten_the_entrance_on_fast_lines),
@@ -722,18 +701,37 @@ private fun PopLyricSettings(
                         checked = style.adaptiveTiming,
                     ) { value -> save { it.copy(adaptiveTiming = value) } }
                 }
+                add {
+                    SettingsSwitchItem(
+                        title = context.getString(R.string.adaptive_intensity),
+                        summary = context.getString(R.string.use_less_motion_on_fast_lines),
+                        icon = Icons.Default.Timeline,
+                        checked = style.adaptiveEmphasis,
+                    ) { value -> save { it.copy(adaptiveEmphasis = value) } }
+                }
+                add {
+                    SettingsSwitchItem(
+                        title = context.getString(R.string.limit_combined_effects),
+                        summary = context.getString(R.string.reduce_movement_when_effects_overlap),
+                        icon = Icons.Default.Layers,
+                        checked = style.coordinateMotion,
+                    ) { value -> save { it.copy(coordinateMotion = value) } }
+                }
+                add {
+                    SettingsSwitchItem(
+                        title = context.getString(R.string.match_motion_direction),
+                        summary = context.getString(R.string.use_the_camera_direction_for_transitions),
+                        icon = Icons.Default.Sync,
+                        checked = style.flowTransitions,
+                    ) { value -> save { it.copy(flowTransitions = value) } }
+                }
             }
-        }
-    }
-
-    SettingsGroup(
-        title = context.getString(R.string.pop_fine_tuning),
-        items = tuningItems,
+        },
     )
 }
 
 @Composable
-private fun PopSchemeSettings(
+private fun PopStyleAndSchemeSettings(
     context: Context,
     revision: Int,
     style: PopLyricsStyle,
@@ -741,83 +739,108 @@ private fun PopSchemeSettings(
 ) {
     val saved = remember(revision) { PopLyricSchemes.saved(context) }
     val builtIns = remember(context) { PopLyricSchemes.builtIns(context) }
-    val selectedScheme = (saved + builtIns).firstOrNull {
+    val allSchemes = remember(saved, builtIns) { builtIns + saved }
+    val selectedScheme = allSchemes.firstOrNull {
         it.motion.copy(preset = "custom") == style.copy(preset = "custom") && it.text == appearance
+    }
+    val stageStyles = remember(context) {
+        listOf(
+            PopStageStyle.CINEMA to context.getString(R.string.pop_stage_cinema),
+            PopStageStyle.KINETIC to context.getString(R.string.pop_stage_kinetic),
+            PopStageStyle.EDITORIAL to context.getString(R.string.pop_stage_editorial),
+            PopStageStyle.AMBIENT to context.getString(R.string.pop_stage_ambient),
+        )
+    }
+    val stageDescriptions = remember(context) {
+        mapOf(
+            PopStageStyle.CINEMA to context.getString(R.string.pop_stage_cinema_desc),
+            PopStageStyle.KINETIC to context.getString(R.string.pop_stage_kinetic_desc),
+            PopStageStyle.EDITORIAL to context.getString(R.string.pop_stage_editorial_desc),
+            PopStageStyle.AMBIENT to context.getString(R.string.pop_stage_ambient_desc),
+        )
+    }
+    val schemeOptions = remember(allSchemes, selectedScheme, context) {
+        buildList {
+            if (selectedScheme == null) add("_custom" to context.getString(R.string.custom))
+            allSchemes.forEach { add(it.id to it.name) }
+        }
+    }
+    val schemeDescriptions = remember(allSchemes) {
+        allSchemes.mapNotNull { scheme -> scheme.description?.let { scheme.id to it } }.toMap()
     }
     var naming by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
 
     SettingsGroup(
-        title = context.getString(R.string.presets),
+        title = context.getString(R.string.pop_stage_style),
         bottomPadding = 20.dp,
-        items = listOf({
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SettingsLeadingIcon(Icons.Default.Style)
-                    Text(
-                        text = selectedScheme?.description ?: context.getString(R.string.choose_a_preset),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (selectedScheme == null) {
-                        SettingsStatusBadge(context.getString(R.string.custom))
-                    }
+        items = buildList<@Composable () -> Unit> {
+            add {
+                SettingsChoiceItem(
+                    title = context.getString(R.string.pop_stage_style),
+                    summary = stageDescriptions[style.stageStyle],
+                    selected = style.stageStyle,
+                    options = stageStyles,
+                    icon = Icons.Default.Style,
+                    optionDescription = { stageDescriptions[it] },
+                ) { chosen ->
+                    PopLyricsPrefs.save(context, PopStageStyle.applyTo(style, chosen))
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            }
+            add {
+                SettingsChoiceItem(
+                    title = context.getString(R.string.presets),
+                    selected = selectedScheme?.id ?: "_custom",
+                    options = schemeOptions,
+                    icon = Icons.Default.Layers,
+                    optionDescription = { schemeDescriptions[it] },
+                ) { id ->
+                    allSchemes.firstOrNull { it.id == id }?.let { PopLyricSchemes.apply(context, it) }
+                }
+            }
+            add {
+                SettingsNavigationItem(
+                    title = context.getString(R.string.save_preset),
+                    icon = Icons.Default.Add,
                 ) {
-                    builtIns.forEach { scheme ->
-                        FilterChip(
-                            selected = selectedScheme?.id == scheme.id,
-                            onClick = { PopLyricSchemes.apply(context, scheme) },
-                            label = { Text(scheme.name, maxLines = 1) },
-                        )
-                    }
-                    saved.forEach { scheme ->
-                        FilterChip(
-                            selected = selectedScheme?.id == scheme.id,
-                            onClick = { PopLyricSchemes.apply(context, scheme) },
-                            label = { Text(scheme.name, maxLines = 1) },
-                            trailingIcon = {
+                    name = ""
+                    naming = true
+                }
+            }
+            add {
+                SettingsNavigationItem(
+                    title = context.getString(R.string.restore_defaults),
+                    icon = Icons.Default.Refresh,
+                ) {
+                    PopLyricSchemes.apply(context, PopLyricSchemes.recommended(context))
+                }
+            }
+        },
+    )
+
+    if (saved.isNotEmpty()) {
+        SettingsGroup(
+            title = context.getString(R.string.pop_saved_presets),
+            bottomPadding = 20.dp,
+            items = saved.map { scheme ->
+                {
+                    SettingsItem(
+                        headlineContent = { Text(scheme.name) },
+                        leadingContent = { SettingsLeadingIcon(Icons.Default.Style) },
+                        trailingContent = {
+                            IconButton(onClick = { PopLyricSchemes.delete(context, scheme.id) }) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = context.getString(R.string.delete),
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable { PopLyricSchemes.delete(context, scheme.id) },
                                 )
-                            },
-                        )
-                    }
+                            }
+                        },
+                        modifier = Modifier.clickable { PopLyricSchemes.apply(context, scheme) },
+                    )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    TextButton(onClick = { name = ""; naming = true }) {
-                        Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(context.getString(R.string.save_preset))
-                    }
-                    TextButton(onClick = { PopLyricSchemes.apply(context, PopLyricSchemes.recommended(context)) }) {
-                        Text(context.getString(R.string.restore_defaults))
-                    }
-                }
-            }
-        }),
-    )
+            },
+        )
+    }
 
     if (naming) {
         val normalized = name.trim()

@@ -5,12 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -167,6 +163,7 @@ internal fun SettingsChoiceItem(
     enabled: Boolean = true,
     summary: String? = null,
     optionSwatch: ((String) -> Color?)? = null,
+    optionDescription: ((String) -> String?)? = null,
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -211,12 +208,35 @@ internal fun SettingsChoiceItem(
                     tonalElevation = 16.dp,
                 ) {
                     options.forEach { (value, text) ->
+                        val isSelected = value == selected
                         val swatch = optionSwatch?.invoke(value)
+                        val description = optionDescription?.invoke(value)?.takeIf { it.isNotBlank() }
                         AgoraDropdownMenuItem(
-                            text = { Text(text) },
+                            text = {
+                                if (description == null) {
+                                    Text(
+                                        text = text,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                } else {
+                                    Column(Modifier.padding(vertical = 2.dp)) {
+                                        Text(
+                                            text = text,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        )
+                                        Text(
+                                            text = description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            },
                             leadingIcon = {
                                 when {
-                                    value == selected -> Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                    isSelected -> Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
                                     swatch != null -> Box(Modifier.size(12.dp).clip(CircleShape).background(swatch))
                                 }
                             },
@@ -228,83 +248,6 @@ internal fun SettingsChoiceItem(
         },
         modifier = Modifier.alpha(if (enabled) 1f else 0.38f).clickable(enabled = enabled) { expanded = true },
     )
-}
-
-/** Inline segmented selector for 2-3 mutually exclusive choices. */
-@Composable
-internal fun SettingsSegmentedItem(
-    title: String,
-    selected: String,
-    options: List<Pair<String, String>>,
-    icon: ImageVector,
-    enabled: Boolean = true,
-    summary: String? = null,
-    inline: Boolean = false,
-    onSelect: (String) -> Unit,
-) {
-    if (inline && summary == null) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alpha(if (enabled) 1f else 0.38f)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SettingsLeadingIcon(icon)
-            Spacer(Modifier.width(16.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(12.dp))
-            SegmentedPillBar(
-                selected = selected,
-                options = options,
-                enabled = enabled,
-                fillWidth = false,
-                onSelect = onSelect,
-            )
-        }
-    } else {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alpha(if (enabled) 1f else 0.38f)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SettingsLeadingIcon(icon)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (summary != null) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            SegmentedPillBar(
-                selected = selected,
-                options = options,
-                enabled = enabled,
-                fillWidth = true,
-                onSelect = onSelect,
-            )
-        }
-    }
 }
 
 @Composable
@@ -358,50 +301,6 @@ internal fun SegmentedPillBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-        }
-    }
-}
-
-/** Multi-option wrap chip selector for immediate 1-tap switching across visual choices. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun SettingsChipGroupItem(
-    title: String,
-    selected: String,
-    options: List<Pair<String, String>>,
-    icon: ImageVector,
-    enabled: Boolean = true,
-    onSelect: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.38f)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsLeadingIcon(icon)
-            Spacer(Modifier.width(16.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            options.forEach { (value, label) ->
-                FilterChip(
-                    selected = value == selected,
-                    onClick = { onSelect(value) },
-                    enabled = enabled,
-                    label = { Text(label, maxLines = 1) },
-                )
             }
         }
     }

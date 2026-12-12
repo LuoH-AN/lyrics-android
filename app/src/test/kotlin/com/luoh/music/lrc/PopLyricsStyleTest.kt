@@ -16,6 +16,7 @@ import com.luoh.music.lrc.ui.home.pop.PopLyricsPrefs
 import com.luoh.music.lrc.ui.home.pop.PopLyricsStyle
 import com.luoh.music.lrc.ui.home.pop.PopStageMotion
 import com.luoh.music.lrc.ui.home.pop.PopStagePose
+import com.luoh.music.lrc.ui.home.pop.PopStageStyle
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
@@ -364,5 +365,26 @@ class PopLyricsStyleTest {
         }
         assertEquals(PopStagePose(), PopStageMotion.sample(3500, path, style))
         assertEquals(1000L, PopStageMotion.nextChangeDelayMs(3500, path, style))
+    }
+
+    @Test fun stageStylesPersistNormalizeAndApplyDistinctProfiles() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(HomeLyricsPrefs.PREFS, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val applied = PopStageStyle.ALL.map { PopStageStyle.applyTo(PopLyricsStyle(), it) }
+        assertEquals(4, applied.size)
+        assertEquals(4, applied.distinct().size)
+        for (style in applied) {
+            PopLyricsPrefs.save(context, style)
+            assertEquals(style, PopLyricsPrefs.style(context))
+            assertTrue(PopLyricSchemes.save(context, "风格-${style.stageStyle}"))
+            assertEquals(style, PopLyricSchemes.saved(context).last().motion)
+        }
+        val snapshots = JSONArray(prefs.getString("pop_saved_schemes", "[]"))
+        snapshots.getJSONObject(0).getJSONObject("motion").remove("stageStyle")
+        prefs.edit().remove("pop_stage_style").putString("pop_saved_schemes", snapshots.toString()).commit()
+        assertEquals(PopStageStyle.CINEMA, PopLyricsPrefs.style(context).stageStyle)
+        assertEquals(PopStageStyle.CINEMA, PopLyricSchemes.saved(context).first().motion.stageStyle)
+        assertEquals(PopStageStyle.CINEMA, PopLyricsStyle(stageStyle = "invalid").normalized().stageStyle)
     }
 }

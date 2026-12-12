@@ -353,7 +353,7 @@ internal fun DesktopAppearanceSettings(context: Context, prefs: SharedPreference
         title = context.getString(R.string.typography_and_layout),
         items = listOf(
             {
-                SettingsSegmentedItem(
+                SettingsChoiceItem(
                     title = context.getString(R.string.alignment),
                     selected = style.alignment,
                     options = listOf(
@@ -362,7 +362,6 @@ internal fun DesktopAppearanceSettings(context: Context, prefs: SharedPreference
                         OverlayAppearance.RIGHT to context.getString(R.string.right),
                     ),
                     icon = Icons.Default.FormatAlignLeft,
-                    inline = true,
                 ) {
                     prefs.edit().putString(OverlayAppearance.PREF_ALIGNMENT, it).apply()
                     refreshAppearance()
@@ -415,7 +414,7 @@ internal fun DesktopAppearanceSettings(context: Context, prefs: SharedPreference
         title = context.getString(R.string.background_and_color),
         items = buildList<@Composable () -> Unit> {
             add {
-                SettingsSegmentedItem(
+                SettingsChoiceItem(
                     title = context.getString(R.string.background),
                     selected = background,
                     options = listOf(
@@ -493,7 +492,7 @@ internal fun DesktopAppearanceSettings(context: Context, prefs: SharedPreference
                     )
                 }
                 add {
-                    SettingsSegmentedItem(
+                    SettingsChoiceItem(
                         title = context.getString(R.string.gradient_direction),
                         selected = if (style.gradientVertical) "vertical" else "horizontal",
                         options = listOf(
@@ -501,7 +500,6 @@ internal fun DesktopAppearanceSettings(context: Context, prefs: SharedPreference
                             "vertical" to context.getString(R.string.vertical),
                         ),
                         icon = Icons.Default.Style,
-                        inline = true,
                     ) {
                         prefs.edit().putBoolean(OverlayAppearance.PREF_GRADIENT_VERTICAL, it == "vertical").apply()
                         refreshAppearance()

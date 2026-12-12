@@ -51,13 +51,19 @@ internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppeara
     val context = LocalContext.current
     val state = remember {
         fun line(start: Long, text: String, step: Long, lastHold: Long): LyricLine {
-            val words = text.mapIndexed { index, char ->
-                LyricWord(start + index * step, if (index == text.lastIndex) lastHold else step, char.toString())
+            val tokens = if (' ' in text) {
+                Regex("\\S+\\s*").findAll(text).map { it.value }.toList()
+            } else {
+                text.map { it.toString() }
+            }
+            val tokenStep = if (' ' in text) (step * 1.45f).toLong() else step
+            val words = tokens.mapIndexed { index, piece ->
+                LyricWord(start + index * tokenStep, if (index == tokens.lastIndex) lastHold else tokenStep, piece)
             }
             return LyricLine(start, text, endMs = words.last().let { it.startMs + it.durationMs }, words = words)
         }
-        val first = line(0, context.getString(R.string.pop_preview_first_line), 230, 1800)
-        val quick = line(requireNotNull(first.endMs), context.getString(R.string.pop_preview_second_line), 120, 120)
+        val first = line(0, context.getString(R.string.pop_preview_first_line), 260, 1700)
+        val quick = line(requireNotNull(first.endMs), context.getString(R.string.pop_preview_second_line), 170, 500)
         val last = line(requireNotNull(quick.endMs), context.getString(R.string.pop_preview_last_line), 320, 1600)
         HomePresentationState().apply {
             setSnapshot(HomePresentationState.Snapshot(track = context.getString(R.string.lyrics_preview), durationMs = requireNotNull(last.endMs) + 400))

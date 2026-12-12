@@ -100,7 +100,7 @@ internal fun LyricsContentSettings(context: Context, prefs: SharedPreferences, r
         prefs.getString(LyricsOverlayService.PREF_TRANSLATION_MODE, LyricsOverlayService.TRANSLATION_BILINGUAL).orEmpty()
     }
     SettingsGroup(title = context.getString(R.string.lyrics_display), items = listOf({
-        SettingsSegmentedItem(
+        SettingsChoiceItem(
             title = context.getString(R.string.translation_display),
             selected = translation,
             options = listOf(

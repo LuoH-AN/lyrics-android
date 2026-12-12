@@ -85,7 +85,7 @@ internal fun AppAppearanceSettings(context: Context, prefs: SharedPreferences, r
         title = context.getString(R.string.theme_and_colors),
         items = listOf(
             {
-                SettingsSegmentedItem(
+                SettingsChoiceItem(
                     title = context.getString(R.string.theme),
                     selected = theme,
                     options = listOf(

@@ -52,6 +52,7 @@ internal object PopLyricsPrefs {
             stageFillPercent = prefs.getInt(KEY + "stage_fill", defaults.stageFillPercent),
             sizingMode = string("sizing_mode", defaults.sizingMode),
             classicScalePercent = prefs.getInt(KEY + "classic_scale", defaults.classicScalePercent),
+            stageStyle = string("stage_style", defaults.stageStyle),
         ).normalized()
     }
     fun save(context: Context, value: PopLyricsStyle) {
@@ -88,7 +89,8 @@ internal object PopLyricsPrefs {
             .putInt(KEY + "translation_max_lines", style.translationMaxLines)
             .putInt(KEY + "stage_fill", style.stageFillPercent)
             .putString(KEY + "sizing_mode", style.sizingMode)
-            .putInt(KEY + "classic_scale", style.classicScalePercent).apply()
+            .putInt(KEY + "classic_scale", style.classicScalePercent)
+            .putString(KEY + "stage_style", style.stageStyle).apply()
     }
 
     private fun removeLegacyPresentation(prefs: SharedPreferences) {
