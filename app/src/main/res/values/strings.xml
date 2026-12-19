@@ -698,10 +698,10 @@
     <string name="background_and_color">Background and color</string>
     <string name="display_and_screen">Display and screen</string>
     <string name="pop_stage_style">Dynamic style</string>
-    <string name="pop_stage_cinema">Flow</string>
-    <string name="pop_stage_kinetic">Kinetic</string>
+    <string name="pop_stage_cinema">Natural</string>
+    <string name="pop_stage_kinetic">Rhythm</string>
     <string name="pop_stage_editorial">Minimal</string>
-    <string name="pop_stage_ambient">Soft</string>
+    <string name="pop_stage_ambient">Calm</string>
     <string name="pop_basics">Basics</string>
     <string name="pop_advanced_tuning">Advanced tuning</string>
     <string name="pop_saved_presets">Saved presets</string>

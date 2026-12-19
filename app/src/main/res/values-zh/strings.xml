@@ -698,10 +698,10 @@
     <string name="background_and_color">背景与颜色</string>
     <string name="display_and_screen">画面与屏幕</string>
     <string name="pop_stage_style">动态风格</string>
-    <string name="pop_stage_cinema">流光</string>
-    <string name="pop_stage_kinetic">跃动</string>
-    <string name="pop_stage_editorial">简约</string>
-    <string name="pop_stage_ambient">柔光</string>
+    <string name="pop_stage_cinema">自然</string>
+    <string name="pop_stage_kinetic">律动</string>
+    <string name="pop_stage_editorial">极简</string>
+    <string name="pop_stage_ambient">舒缓</string>
     <string name="pop_basics">基础调节</string>
     <string name="pop_advanced_tuning">高级微调</string>
     <string name="pop_saved_presets">已存方案</string>

@@ -33,8 +33,8 @@ android {
         applicationId = "com.luoh.music.lrc"
         minSdk = 26
         targetSdk = 34
-        versionCode = 49
-        versionName = "1.4.6"
+        versionCode = 50
+        versionName = "1.5.0"
 
         // Public APK targets modern Android phones. Keeping only 64-bit ARM
         // avoids packaging three unused copies of ML Kit's native translator.
