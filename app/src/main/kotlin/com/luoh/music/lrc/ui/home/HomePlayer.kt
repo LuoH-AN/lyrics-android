@@ -51,9 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -99,6 +97,7 @@ internal fun HomePlayer(
     tall: Boolean = false,
     modifier: Modifier = Modifier,
     albumBackground: Boolean = false,
+    coverShape: String = HomeLyricsPrefs.COVER_SHAPE_CIRCLE,
     onEnterImmersive: () -> Unit = {},
     onOpenSync: () -> Unit = {},
     onBusyChange: (Boolean) -> Unit = {},
@@ -298,6 +297,7 @@ internal fun HomePlayer(
                             state = state,
                             ringAlpha = 1f - fraction,
                             interactive = !expanded && !dragging && !horizontalDragging && fraction <= .001f,
+                            coverShape = coverShape,
                             onExpand = { onModeChange(HOME_PLAYER_COMPACT) },
                         )
                         if (mode != HOME_PLAYER_COVER || horizontalDragging || reveal > 0f) {
@@ -506,7 +506,13 @@ private fun HomePlayerExpandedDetails(
 }
 
 @Composable
-private fun HomePlayerArtwork(state: HomePresentationState, ringAlpha: Float, interactive: Boolean, onExpand: () -> Unit) {
+private fun HomePlayerArtwork(
+    state: HomePresentationState,
+    ringAlpha: Float,
+    interactive: Boolean,
+    coverShape: String,
+    onExpand: () -> Unit,
+) {
     val context = LocalContext.current
     val snapshot = state.snapshot
     val position = remember { mutableLongStateOf(state.clock.positionMs()) }
@@ -520,6 +526,7 @@ private fun HomePlayerArtwork(state: HomePresentationState, ringAlpha: Float, in
     }
     val primary = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .16f)
+    val clipShape = remember(coverShape) { homeCoverClipShape(coverShape) }
     Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
         if (ringAlpha > 0f) Canvas(
             Modifier.fillMaxSize()
@@ -533,30 +540,16 @@ private fun HomePlayerArtwork(state: HomePresentationState, ringAlpha: Float, in
                     )
                 },
         ) {
-            val stroke = 2.5.dp.toPx()
-            val inset = stroke / 2
-            val bounds = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
-            drawArc(
-                trackColor,
-                -90f,
-                360f,
-                false,
-                Offset(inset, inset),
-                bounds,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round),
-            )
             val progress = if (snapshot.durationMs > 0) (position.longValue.toFloat() / snapshot.durationMs).coerceIn(0f, 1f) else 0f
-            if (progress > 0f) drawArc(
-                primary,
-                -90f,
-                360f * progress,
-                false,
-                Offset(inset, inset),
-                bounds,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round),
+            drawHomeCoverProgressRing(
+                shape = coverShape,
+                progress = progress,
+                trackColor = trackColor,
+                progressColor = primary,
+                strokePx = 2.5.dp.toPx(),
             )
         }
-        val artwork = Modifier.size(46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer)
+        val artwork = Modifier.size(46.dp).clip(clipShape).background(MaterialTheme.colorScheme.surfaceContainer)
         Box(
             if (interactive) artwork.combinedClickable(
                 enabled = snapshot.track.isNotBlank(),

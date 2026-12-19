@@ -67,6 +67,7 @@ internal fun HomeAlignmentSettings(
     val alignment = remember(revision) { HomeLyricsPrefs.alignment(context) }
     val albumBackground = remember(revision) { HomeLyricsPrefs.albumBackground(context) }
     val albumBackgroundBlur = remember(revision) { HomeLyricsPrefs.albumBackgroundBlur(context) }
+    val coverShape = remember(revision) { HomeLyricsPrefs.coverShape(context) }
     val appearance = remember(revision) { HomeLyricsPrefs.appearance(context) }
     val displayMode = remember(revision) { HomeLyricsPrefs.displayMode(context) }
     val keepAwake = remember(revision) { HomeLyricsPrefs.immersiveKeepAwake(context) }
@@ -126,6 +127,19 @@ internal fun HomeAlignmentSettings(
                         icon = Icons.Default.BlurOn,
                     ) { HomeLyricsPrefs.saveAlbumBackgroundBlur(context, it) }
                 }
+            }
+            add {
+                SettingsChoiceItem(
+                    title = context.getString(R.string.cover_icon_shape),
+                    selected = coverShape,
+                    options = listOf(
+                        HomeLyricsPrefs.COVER_SHAPE_CIRCLE to context.getString(R.string.cover_shape_circle),
+                        HomeLyricsPrefs.COVER_SHAPE_ROUNDED to context.getString(R.string.cover_shape_rounded),
+                        HomeLyricsPrefs.COVER_SHAPE_SQUARE to context.getString(R.string.cover_shape_square),
+                        HomeLyricsPrefs.COVER_SHAPE_PETAL to context.getString(R.string.cover_shape_petal),
+                    ),
+                    icon = Icons.Default.Style,
+                ) { HomeLyricsPrefs.saveCoverShape(context, it) }
             }
             add {
                 SettingsSwitchItem(

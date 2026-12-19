@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -33,19 +36,44 @@ import org.json.JSONObject
 
 /** Request and dialog state survive rotation; cooldowns survive app restarts. */
 class AppUpdateModel(application: Application) : AndroidViewModel(application) {
+    private val appContext = application.applicationContext
     private val preferences = application.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
-    val currentVersion: String = runCatching {
-        application.packageManager.getPackageInfo(application.packageName, 0).versionName.orEmpty()
-    }.getOrDefault("")
+    private val packageInfo = runCatching {
+        application.packageManager.getPackageInfo(application.packageName, 0)
+    }.getOrNull()
+    val currentVersion: String = packageInfo?.versionName.orEmpty()
+    val installedAtMs: Long = packageInfo?.lastUpdateTime ?: 0L
     val stable = UpdateChecker.stableVersion(currentVersion) != null
+    val nightly = UpdateChecker.isNightly(currentVersion)
+    val canCheckUpdates = stable || nightly
     var checking by mutableStateOf(false)
         private set
     var release by mutableStateOf<UpdateChecker.Release?>(null)
         private set
+    var showStarPrompt by mutableStateOf(false)
+        private set
+    var showFeedbackDialog by mutableStateOf(false)
+        private set
     private var request: Deferred<Result<UpdateChecker.Release>>? = null
+    private var sessionEvaluated = false
+    private var updateShownThisSession = false
+
+    fun onHostResumed() {
+        val firstResume = !sessionEvaluated
+        if (firstResume) {
+            sessionEvaluated = true
+            AppStarPromptPolicy.recordSession(appContext)
+        }
+        checkAutomatically()
+        if (firstResume && release == null && !updateShownThisSession &&
+            AppStarPromptPolicy.shouldPrompt(appContext)
+        ) {
+            showStarPrompt = true
+        }
+    }
 
     fun checkAutomatically() {
-        if (!stable || release != null || request?.isActive == true) return
+        if (!canCheckUpdates || release != null || request?.isActive == true) return
         val now = System.currentTimeMillis()
         val lastCheck = preferences.getLong("last_check_at", 0L)
         val due = preferences.getString("checked_version", null) != currentVersion ||
@@ -79,12 +107,14 @@ class AppUpdateModel(application: Application) : AndroidViewModel(application) {
             .apply()
         return viewModelScope.async {
             try {
-                UpdateChecker.fetchLatest(currentVersion).onSuccess { latest ->
+                UpdateChecker.fetchLatestFor(currentVersion).onSuccess { latest ->
                     val cached = JSONObject()
                         .put("tag", latest.tag)
                         .put("version", latest.version)
                         .put("page", latest.pageUrl)
                         .put("summary", latest.summary)
+                        .put("nightly", latest.nightly)
+                        .put("published_at_ms", latest.publishedAtMs)
                     preferences.edit().putString("latest_release", cached.toString()).apply()
                 }
             } finally {
@@ -97,23 +127,30 @@ class AppUpdateModel(application: Application) : AndroidViewModel(application) {
         val latest = runCatching {
             val cached = JSONObject(preferences.getString("latest_release", null) ?: return)
             UpdateChecker.Release(
-                cached.getString("tag"), cached.getString("version"),
-                cached.getString("page"), cached.getString("summary")
+                tag = cached.getString("tag"),
+                version = cached.getString("version"),
+                pageUrl = cached.getString("page"),
+                summary = cached.getString("summary"),
+                nightly = cached.optBoolean("nightly", false),
+                publishedAtMs = cached.optLong("published_at_ms", 0L),
             )
         }.getOrNull() ?: return
         offer(latest)
     }
 
     private fun offer(latest: UpdateChecker.Release, force: Boolean = false) {
-        if (!UpdateChecker.isNewer(latest.version, currentVersion)) return
+        if (!UpdateChecker.isUpdateAvailable(latest, currentVersion, installedAtMs)) return
+        if (!force && preferences.getString("ignored_version", null) == latest.version) return
         val remaining = preferences.getLong("remind_at", 0L) - System.currentTimeMillis()
         // A clock correction must not suppress reminders indefinitely.
-        if (!force && remaining in 1..DAY_MS) return
+        if (!force && remaining in 1..SNOOZE_MS) return
+        showStarPrompt = false
+        updateShownThisSession = true
         release = latest
     }
 
     fun markShown() {
-        preferences.edit().putLong("remind_at", System.currentTimeMillis() + DAY_MS).apply()
+        preferences.edit().putLong("remind_at", System.currentTimeMillis() + SNOOZE_MS).apply()
     }
 
     fun later() {
@@ -121,8 +158,42 @@ class AppUpdateModel(application: Application) : AndroidViewModel(application) {
         release = null
     }
 
+    fun ignoreCurrentRelease() {
+        val version = release?.version
+        if (!version.isNullOrBlank()) {
+            preferences.edit().putString("ignored_version", version).apply()
+        }
+        release = null
+    }
+
+    fun acceptStarPrompt() {
+        AppStarPromptPolicy.markStarred(appContext)
+        showStarPrompt = false
+    }
+
+    fun snoozeStarPrompt() {
+        AppStarPromptPolicy.snooze(appContext)
+        showStarPrompt = false
+    }
+
+    fun dismissStarPromptForever() {
+        AppStarPromptPolicy.markDismissedForever(appContext)
+        showStarPrompt = false
+    }
+
+    fun openFeedbackFromStarPrompt() {
+        AppStarPromptPolicy.snooze(appContext)
+        showStarPrompt = false
+        showFeedbackDialog = true
+    }
+
+    fun closeFeedbackDialog() {
+        showFeedbackDialog = false
+    }
+
     private companion object {
         const val DAY_MS = 24L * 60L * 60L * 1000L
+        const val SNOOZE_MS = 3L * DAY_MS
     }
 }
 
@@ -147,11 +218,24 @@ internal fun AppUpdateHost(content: @Composable () -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(model, resumed) {
-        if (resumed) model.checkAutomatically()
+        if (resumed) model.onHostResumed()
     }
     CompositionLocalProvider(LocalAppUpdates provides model) {
         content()
-        if (resumed) AppUpdateDialog(model)
+        if (resumed) {
+            AppUpdateDialog(model)
+            if (model.release == null && model.showStarPrompt) {
+                AppStarPromptDialog(
+                    onStar = model::acceptStarPrompt,
+                    onFeedback = model::openFeedbackFromStarPrompt,
+                    onLater = model::snoozeStarPrompt,
+                    onDontAskAgain = model::dismissStarPromptForever,
+                )
+            }
+            if (model.showFeedbackDialog) {
+                FeedbackDialog(onDismiss = model::closeFeedbackDialog)
+            }
+        }
     }
 }
 
@@ -160,9 +244,14 @@ internal fun AppUpdateDialog(model: AppUpdateModel) {
     val update = model.release ?: return
     val context = LocalContext.current
     LaunchedEffect(model, update.version) { model.markShown() }
+    val title = if (update.nightly) {
+        context.getString(R.string.new_nightly_available, update.version)
+    } else {
+        context.getString(R.string.new_version_available, update.version)
+    }
     AlertDialog(
         onDismissRequest = model::later,
-        title = { Text(context.getString(R.string.new_version_available, update.version)) },
+        title = { Text(title) },
         text = { Text(update.summary.ifBlank { context.getString(R.string.release_summary_fallback) }) },
         confirmButton = {
             TextButton(onClick = {
@@ -171,6 +260,15 @@ internal fun AppUpdateDialog(model: AppUpdateModel) {
                     .onFailure { Toast.makeText(context, context.getString(R.string.could_not_open_the_download_page), Toast.LENGTH_SHORT).show() }
             }) { Text(context.getString(R.string.open_download_page)) }
         },
-        dismissButton = { TextButton(onClick = model::later) { Text(context.getString(R.string.update_later)) } },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = model::ignoreCurrentRelease) {
+                    Text(context.getString(R.string.ignore_this_version))
+                }
+                TextButton(onClick = model::later) {
+                    Text(context.getString(R.string.update_later))
+                }
+            }
+        },
     )
 }

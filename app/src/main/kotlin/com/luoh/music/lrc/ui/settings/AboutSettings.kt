@@ -2,14 +2,17 @@ package com.luoh.music.lrc.ui.settings
 
 import android.content.Context
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.luoh.music.lrc.R
 import com.luoh.music.lrc.data.lyrics.TemporaryCache
@@ -19,7 +22,9 @@ import com.luoh.music.lrc.ui.icons.filled.Layers
 import com.luoh.music.lrc.ui.icons.filled.Link
 import com.luoh.music.lrc.ui.icons.filled.Update
 import com.luoh.music.lrc.ui.navigation.ComposeRoute
+import com.luoh.music.lrc.update.AppStarPromptPolicy
 import com.luoh.music.lrc.update.AppUpdateDialog
+import com.luoh.music.lrc.update.FeedbackDialog
 import com.luoh.music.lrc.update.LocalAppUpdates
 import com.luoh.music.lrc.update.UpdateChecker
 import com.luoh.music.lrc.update.rememberAppUpdateModel
@@ -45,27 +50,46 @@ internal fun AboutSettings(context: Context, onNavigate: (ComposeRoute) -> Unit)
     val updates = sharedUpdates ?: rememberAppUpdateModel()
     val version = updates.currentVersion
     var clearingCache by remember { mutableStateOf(false) }
+    var showFeedback by rememberSaveable { mutableStateOf(false) }
     val scope = rememberSettingsBusinessScope()
     SettingsGroup(title = context.getString(R.string.app), items = listOf(
         {
             SettingsNavigationItem(
-                title = if (updates.stable) context.getString(R.string.check_for_updates) else context.getString(R.string.nightly_builds),
+                title = if (updates.canCheckUpdates) context.getString(R.string.check_for_updates)
+                else context.getString(R.string.nightly_builds),
                 summary = if (updates.checking) context.getString(R.string.checking) else version,
                 icon = Icons.Default.Update,
                 enabled = !updates.checking,
                 showChevron = true,
             ) {
-                if (!updates.stable) {
+                if (!updates.canCheckUpdates) {
                     settingsOpenUrl(context, UpdateChecker.NIGHTLY_BUILDS_URL)
                 } else {
                     scope.launch {
                         updates.checkManually().onSuccess {
-                            if (!UpdateChecker.isNewer(it.version, version)) settingsToast(context, context.getString(R.string.you_have_the_latest_version))
+                            if (!UpdateChecker.isUpdateAvailable(it, version, updates.installedAtMs)) {
+                                settingsToast(context, context.getString(R.string.you_have_the_latest_version))
+                            }
                         }.onFailure {
-                            settingsToast(context, if (it is UpdateChecker.NoReleaseException) context.getString(R.string.no_releases_available) else context.getString(R.string.update_check_failed))
+                            settingsToast(
+                                context,
+                                if (it is UpdateChecker.NoReleaseException) context.getString(R.string.no_releases_available)
+                                else context.getString(R.string.update_check_failed),
+                            )
                         }
                     }
                 }
+            }
+        },
+        {
+            SettingsNavigationItem(
+                title = context.getString(R.string.support_project),
+                summary = context.getString(R.string.support_project_summary),
+                icon = Icons.Default.Star,
+                showChevron = true,
+            ) {
+                AppStarPromptPolicy.markStarred(context)
+                settingsOpenUrl(context, "https://github.com/LuoH-AN/lyrics-android")
             }
         },
         {
@@ -91,6 +115,14 @@ internal fun AboutSettings(context: Context, onNavigate: (ComposeRoute) -> Unit)
         },
     ))
     SettingsGroup(title = context.getString(R.string.help_improve_the_app), items = listOf(
+        {
+            SettingsNavigationItem(
+                title = context.getString(R.string.send_feedback),
+                summary = context.getString(R.string.send_feedback_summary),
+                icon = Icons.Default.Edit,
+                showChevron = true,
+            ) { showFeedback = true }
+        },
         { UsageAnalyticsSettings() },
     ))
     SettingsGroup(title = context.getString(R.string.storage), items = listOf({
@@ -110,4 +142,5 @@ internal fun AboutSettings(context: Context, onNavigate: (ComposeRoute) -> Unit)
         }
     }))
     if (sharedUpdates == null) AppUpdateDialog(updates)
+    if (showFeedback) FeedbackDialog(onDismiss = { showFeedback = false })
 }

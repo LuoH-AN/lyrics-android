@@ -85,6 +85,7 @@ internal fun ComposeHomeScreen(
     val prefs = remember(context) { context.getSharedPreferences(HomeLyricsPrefs.PREFS, Context.MODE_PRIVATE) }
     var backgroundEnabled by remember(context) { mutableStateOf(HomeLyricsPrefs.albumBackground(context)) }
     var backgroundBlur by remember(context) { mutableIntStateOf(HomeLyricsPrefs.albumBackgroundBlur(context)) }
+    var coverShape by remember(context) { mutableStateOf(HomeLyricsPrefs.coverShape(context)) }
     var appearance by remember(context) { mutableStateOf(HomeLyricsPrefs.appearance(context)) }
     var popStyle by remember(context) { mutableStateOf(PopLyricsPrefs.style(context)) }
     var displayMode by remember(context) { mutableStateOf(HomeLyricsPrefs.displayMode(context)) }
@@ -111,6 +112,8 @@ internal fun ComposeHomeScreen(
                 backgroundEnabled = HomeLyricsPrefs.albumBackground(context)
             if (key == HomeLyricsPrefs.KEY_ALBUM_BACKGROUND_BLUR || key == null)
                 backgroundBlur = HomeLyricsPrefs.albumBackgroundBlur(context)
+            if (key == HomeLyricsPrefs.KEY_COVER_SHAPE || key == null)
+                coverShape = HomeLyricsPrefs.coverShape(context)
             popStyle = PopLyricsPrefs.style(context)
             appearance = HomeLyricsPrefs.appearance(context)
             displayMode = HomeLyricsPrefs.displayMode(context)
@@ -220,7 +223,7 @@ internal fun ComposeHomeScreen(
                             .onSizeChanged { playerSize = it }
                             .offset {
                                 IntOffset(insetPx + ((screenWidthPx - playerSize.width - insetPx * 2).coerceAtLeast(0) * dockFraction).roundToInt(), -insetPx)
-                            }, albumBackground = darkAlbumBackground)
+                            }, albumBackground = darkAlbumBackground, coverShape = coverShape)
                 }
                 if (immersive && controlsVisible) TextButton(
                     onClick = { immersive = false },
