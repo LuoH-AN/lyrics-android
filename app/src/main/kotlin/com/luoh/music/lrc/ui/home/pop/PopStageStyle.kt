@@ -13,6 +13,9 @@ internal object PopStageStyle {
 
     fun showsPreLitMist(stageStyle: String): Boolean = stageStyle == CINEMA || stageStyle == AMBIENT
 
+    /** Fresh-install and restore-defaults baseline: Flow style with stable typography and zero jitter. */
+    fun defaultStyle(): PopLyricsStyle = applyTo(PopLyricsStyle(), CINEMA)
+
     /** Switch to one of the stage styles with balanced framing and motion defaults. */
     fun applyTo(current: PopLyricsStyle, target: String): PopLyricsStyle {
         val style = normalize(target)

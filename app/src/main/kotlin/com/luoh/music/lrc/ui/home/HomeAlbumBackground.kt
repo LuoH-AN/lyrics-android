@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +39,52 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+internal data class HomeAlbumScrim(val top: Float, val middle: Float, val bottom: Float)
+
+internal fun homeAlbumTargetMaxDim(blurPercent: Int): Float = when {
+    blurPercent <= 0 -> 720f
+    blurPercent <= 20 -> 360f
+    else -> 240f
+}
+
+internal fun estimateAlbumLuminance(bitmap: Bitmap?): Float {
+    if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return 0.5f
+    if (bitmap.config == Bitmap.Config.HARDWARE) return 0.5f
+    return try {
+        val cols = min(12, bitmap.width)
+        val rows = min(12, bitmap.height)
+        var sum = 0.0
+        var count = 0
+        for (ry in 0 until rows) {
+            val y = ((ry + 0.5f) * bitmap.height / rows).toInt().coerceIn(0, bitmap.height - 1)
+            for (rx in 0 until cols) {
+                val x = ((rx + 0.5f) * bitmap.width / cols).toInt().coerceIn(0, bitmap.width - 1)
+                val pixel = bitmap.getPixel(x, y)
+                val r = (pixel ushr 16) and 255
+                val g = (pixel ushr 8) and 255
+                val b = pixel and 255
+                sum += (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+                count++
+            }
+        }
+        if (count == 0) 0.5f else (sum / count).toFloat().coerceIn(0f, 1f)
+    } catch (_: IllegalArgumentException) {
+        0.5f
+    } catch (_: IllegalStateException) {
+        0.5f
+    }
+}
+
+internal fun homeAlbumScrim(luminance: Float, blurPercent: Int): HomeAlbumScrim {
+    val luma = luminance.coerceIn(0f, 1f)
+    val crispRelief = if (blurPercent <= 0) 0.06f * (1f - luma * 0.65f) else 0f
+    return HomeAlbumScrim(
+        top = (0.24f + luma * 0.30f - crispRelief).coerceIn(0.18f, 0.56f),
+        middle = (0.32f + luma * 0.30f - crispRelief).coerceIn(0.24f, 0.64f),
+        bottom = (0.48f + luma * 0.24f - crispRelief * 0.5f).coerceIn(0.42f, 0.74f),
+    )
+}
+
 /** A small, preblurred copy also works on Android 8–11, where Compose blur is unavailable. */
 internal fun prepareHomeAlbumBackground(
     cover: Bitmap?,
@@ -49,11 +96,7 @@ internal fun prepareHomeAlbumBackground(
     var thumbnail: Bitmap? = null
     var software: Bitmap? = null
     return try {
-        val targetMaxDim = when {
-            clampedBlur == 0 -> 720f
-            clampedBlur <= 20 -> 360f
-            else -> 240f
-        }
+        val targetMaxDim = homeAlbumTargetMaxDim(clampedBlur)
         val ratio = min(1f, targetMaxDim / max(cover.width, cover.height))
         val width = (cover.width * ratio).roundToInt().coerceAtLeast(1)
         val height = (cover.height * ratio).roundToInt().coerceAtLeast(1)
@@ -123,6 +166,8 @@ private fun blurAlbumAxis(source: IntArray, target: IntArray, width: Int, height
     }
 }
 
+private data class PreparedAlbumBackground(val bitmap: Bitmap?, val luminance: Float)
+
 @Composable
 internal fun HomeAlbumBackground(
     state: HomePresentationState,
@@ -132,9 +177,12 @@ internal fun HomeAlbumBackground(
 ) {
     val cover = state.snapshot.cover
     val hasCover = cover != null && !cover.isRecycled
-    val background by produceState<Bitmap?>(null, cover, blurPercent) {
-        val previous = value
-        value = withContext(Dispatchers.Default) { prepareHomeAlbumBackground(cover, previous, blurPercent) }
+    val prepared by produceState(PreparedAlbumBackground(null, 0.5f), cover, blurPercent) {
+        val previous = value.bitmap
+        value = withContext(Dispatchers.Default) {
+            val bitmap = prepareHomeAlbumBackground(cover, previous, blurPercent)
+            PreparedAlbumBackground(bitmap, estimateAlbumLuminance(bitmap))
+        }
     }
     val motion = remember { Animatable(0f) }
     val animate = continuousMotion && hasCover && state.presentationActive && state.playing &&
@@ -151,20 +199,36 @@ internal fun HomeAlbumBackground(
         }
     }
     val allowFade = hasCover && state.presentationActive && LocalAgoraMotionPolicy.current.allowSpatialTransitions
+    val targetScrim = remember(prepared.luminance, blurPercent) { homeAlbumScrim(prepared.luminance, blurPercent) }
+    val scrimDuration = if (allowFade) 600 else 0
+    val topAlpha by animateFloatAsState(targetScrim.top, tween(scrimDuration, easing = FastOutSlowInEasing), label = "scrimTop")
+    val middleAlpha by animateFloatAsState(targetScrim.middle, tween(scrimDuration, easing = FastOutSlowInEasing), label = "scrimMid")
+    val bottomAlpha by animateFloatAsState(targetScrim.bottom, tween(scrimDuration, easing = FastOutSlowInEasing), label = "scrimBottom")
     Box(modifier.clipToBounds().background(if (hasCover) Color(0xFF101014) else MaterialTheme.colorScheme.background)) {
-        HomeAlbumArtwork(if (hasCover) background else null, allowFade,
-            phase = { motion.value }, modifier = Modifier.fillMaxSize())
+        HomeAlbumArtwork(
+            bitmap = if (hasCover) prepared.bitmap else null,
+            allowFade = allowFade,
+            phase = { motion.value },
+            modifier = Modifier.fillMaxSize(),
+            blurPercent = blurPercent,
+        )
         if (hasCover) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = .48f),
-            .5f to Color.Black.copy(alpha = .56f),
-            1f to Color.Black.copy(alpha = .68f),
+            0f to Color.Black.copy(alpha = topAlpha),
+            .5f to Color.Black.copy(alpha = middleAlpha),
+            1f to Color.Black.copy(alpha = bottomAlpha),
         )))
     }
 }
 
 /** Keep an opaque outgoing image underneath the incoming one throughout a cover change. */
-internal fun blendHomeAlbumArtwork(previous: Bitmap, current: Bitmap, fraction: Float): Bitmap {
-    val ratio = min(1f, 240f / max(current.width, current.height))
+internal fun blendHomeAlbumArtwork(
+    previous: Bitmap,
+    current: Bitmap,
+    fraction: Float,
+    blurPercent: Int = HomeLyricsPrefs.DEFAULT_ALBUM_BACKGROUND_BLUR,
+): Bitmap {
+    val targetMaxDim = homeAlbumTargetMaxDim(blurPercent.coerceIn(0, 100))
+    val ratio = min(1f, targetMaxDim / max(current.width, current.height))
     val width = (current.width * ratio).roundToInt().coerceAtLeast(1)
     val height = (current.height * ratio).roundToInt().coerceAtLeast(1)
     val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -191,8 +255,13 @@ private data class AlbumArtworkLayers(
 )
 
 @Composable
-internal fun HomeAlbumArtwork(bitmap: Bitmap?, allowFade: Boolean, phase: () -> Float,
-    modifier: Modifier = Modifier) {
+internal fun HomeAlbumArtwork(
+    bitmap: Bitmap?,
+    allowFade: Boolean,
+    phase: () -> Float,
+    modifier: Modifier = Modifier,
+    blurPercent: Int = HomeLyricsPrefs.DEFAULT_ALBUM_BACKGROUND_BLUR,
+) {
     var layers by remember { mutableStateOf(AlbumArtworkLayers(bitmap)) }
     LaunchedEffect(bitmap, allowFade) {
         val displayed = layers
@@ -203,7 +272,7 @@ internal fun HomeAlbumArtwork(bitmap: Bitmap?, allowFade: Boolean, phase: () -> 
             // Continue from the visible blend when another cover arrives during a fade.
             val visible = if (allowFade && outgoing != null && underlay != null &&
                 !outgoing.isRecycled && !underlay.isRecycled && fraction < 1f)
-                withContext(Dispatchers.Default) { blendHomeAlbumArtwork(underlay, outgoing, fraction) } else outgoing
+                withContext(Dispatchers.Default) { blendHomeAlbumArtwork(underlay, outgoing, fraction, blurPercent) } else outgoing
             // Commit both images and their opacity together. Resetting a shared
             // Animatable can hide the outgoing layer before recomposition draws
             // the replacement underlay, exposing a dark frame.

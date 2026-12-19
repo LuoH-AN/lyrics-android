@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -39,10 +41,14 @@ import kotlinx.coroutines.delay
 
 /** A silent example using the home renderer and its playback clock. */
 @Composable
-internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppearance) {
+internal fun PopLyricPreview(
+    style: PopLyricsStyle,
+    appearance: HomeLyricAppearance,
+    albumBackground: Boolean = false,
+) {
     val context = LocalContext.current
     val state = remember {
-        fun line(start: Long, text: String, step: Long, lastHold: Long): LyricLine {
+        fun line(start: Long, text: String, translation: String, step: Long, lastHold: Long): LyricLine {
             val tokens = if (' ' in text) {
                 Regex("\\S+\\s*").findAll(text).map { it.value }.toList()
             } else {
@@ -52,11 +58,35 @@ internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppeara
             val words = tokens.mapIndexed { index, piece ->
                 LyricWord(start + index * tokenStep, if (index == tokens.lastIndex) lastHold else tokenStep, piece)
             }
-            return LyricLine(start, text, endMs = words.last().let { it.startMs + it.durationMs }, words = words)
+            return LyricLine(
+                startMs = start,
+                text = text,
+                translation = translation,
+                endMs = words.last().let { it.startMs + it.durationMs },
+                words = words,
+            )
         }
-        val first = line(0, context.getString(R.string.pop_preview_first_line), 260, 1700)
-        val quick = line(requireNotNull(first.endMs), context.getString(R.string.pop_preview_second_line), 170, 500)
-        val last = line(requireNotNull(quick.endMs), context.getString(R.string.pop_preview_last_line), 320, 1600)
+        val first = line(
+            0,
+            context.getString(R.string.pop_preview_first_line),
+            context.getString(R.string.pop_preview_first_translation),
+            260,
+            1700,
+        )
+        val quick = line(
+            requireNotNull(first.endMs),
+            context.getString(R.string.pop_preview_second_line),
+            context.getString(R.string.pop_preview_second_translation),
+            170,
+            500,
+        )
+        val last = line(
+            requireNotNull(quick.endMs),
+            context.getString(R.string.pop_preview_last_line),
+            context.getString(R.string.pop_preview_last_translation),
+            320,
+            1600,
+        )
         HomePresentationState().apply {
             setSnapshot(
                 HomePresentationState.Snapshot(
@@ -65,7 +95,7 @@ internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppeara
                 ),
             )
             setLyrics(LyricDocument(listOf(first, quick, last), true))
-            setTranslationMode(LyricsOverlayService.TRANSLATION_ORIGINAL)
+            setTranslationMode(LyricsOverlayService.TRANSLATION_BILINGUAL)
         }
     }
     var visible by remember { mutableStateOf(false) }
@@ -94,13 +124,22 @@ internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppeara
     }
     val frame = rememberPopPlayback(state, style)
     val allowMotion = LocalAgoraMotionPolicy.current.allowSpatialTransitions
+    val surfaceModifier = if (albumBackground) {
+        Modifier.background(
+            Brush.verticalGradient(
+                listOf(Color(0xFF1D2230), Color(0xFF11141C)),
+            ),
+        )
+    } else {
+        Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .padding(12.dp)
             .height(232.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .then(surfaceModifier)
             .testTag("pop_lyric_preview")
             .onGloballyPositioned {
                 val bounds = it.boundsInWindow()
@@ -110,7 +149,7 @@ internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppeara
         PopLyricsStage(
             state,
             Modifier.fillMaxSize().popStageCamera(frame, style, allowMotion),
-            false,
+            albumBackground,
             appearance,
             style,
             frame,

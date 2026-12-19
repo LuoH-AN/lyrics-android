@@ -377,6 +377,7 @@
     <string name="original_text_size">Original text size</string>
     <string name="original_title_restored">Original title restored</string>
     <string name="other_versions">Other versions</string>
+    <string name="outro">Outro</string>
     <string name="overlay_notification_description">Lock, unlock, or close the lyrics overlay</string>
     <string name="overlay_notifications_off">Off</string>
     <string name="overlay_preview_translation_fifth">À demain</string>
@@ -404,8 +405,11 @@
     <string name="playback_position">Playback position %1$s of %2$s</string>
     <string name="please_wait">Please wait…</string>
     <string name="pop_preview_first_line">Let the music carry you through the city lights until dawn</string>
+    <string name="pop_preview_first_translation">Laisse la musique te porter jusqu’à l’aube</string>
     <string name="pop_preview_last_line">Hold on to this moment</string>
+    <string name="pop_preview_last_translation">Garde cet instant</string>
     <string name="pop_preview_second_line">Follow the rhythm, keep running, never slow down</string>
+    <string name="pop_preview_second_translation">Suis le rythme sans jamais ralentir</string>
     <string name="position_and_controls">Position and controls</string>
     <string name="preset_converge_description">Converging entrance with dispersing transitions</string>
     <string name="preset_default_description">Staggered layout with camera follow</string>

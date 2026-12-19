@@ -3,6 +3,8 @@ package com.luoh.music.lrc
 import android.graphics.Bitmap
 import android.graphics.Color
 import com.luoh.music.lrc.ui.home.blendHomeAlbumArtwork
+import com.luoh.music.lrc.ui.home.estimateAlbumLuminance
+import com.luoh.music.lrc.ui.home.homeAlbumScrim
 import com.luoh.music.lrc.ui.home.prepareHomeAlbumBackground
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,5 +107,19 @@ class HomeAlbumBackgroundTest {
         assertEquals(Color.WHITE, sharp.getPixel(80, 80))
         assertTrue(Color.red(strong.getPixel(72, 80)) > Color.red(gentle.getPixel(72, 80)))
         sharp.recycle(); gentle.recycle(); strong.recycle(); cover.recycle()
+    }
+
+    @Test fun adaptiveScrimProtectsBrightCoversAndPreservesCrispBlendResolution() {
+        val dark = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(18, 18, 22)) }
+        val bright = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(245, 245, 248)) }
+        val darkScrim = homeAlbumScrim(estimateAlbumLuminance(dark), blurPercent = 50)
+        val brightScrim = homeAlbumScrim(estimateAlbumLuminance(bright), blurPercent = 50)
+        val crispDarkScrim = homeAlbumScrim(estimateAlbumLuminance(dark), blurPercent = 0)
+        assertTrue(brightScrim.middle > darkScrim.middle + 0.18f)
+        assertTrue(crispDarkScrim.middle < darkScrim.middle)
+        val crispBlend = blendHomeAlbumArtwork(dark, bright, 0.5f, blurPercent = 0)
+        assertEquals(512, crispBlend.width)
+        assertEquals(512, crispBlend.height)
+        crispBlend.recycle(); dark.recycle(); bright.recycle()
     }
 }

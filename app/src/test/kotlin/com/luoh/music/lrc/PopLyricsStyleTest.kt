@@ -331,7 +331,7 @@ class PopLyricsStyleTest {
         val prefs = context.getSharedPreferences(HomeLyricsPrefs.PREFS, Context.MODE_PRIVATE)
         prefs.edit().clear().putString("pop_preset", "flow").putString("pop_layout", "staggered")
             .putInt("pop_rotation", 20).putBoolean("pop_breathing", true).commit()
-        assertEquals(PopLyricsStyle(), PopLyricsPrefs.style(context))
+        assertEquals(PopStageStyle.defaultStyle(), PopLyricsPrefs.style(context))
         prefs.edit().clear().putString("pop_preset", "custom").putString("pop_layout", "stairs")
             .putInt("pop_rotation", 12).commit()
         assertEquals("stairs", PopLyricsPrefs.style(context).layout)

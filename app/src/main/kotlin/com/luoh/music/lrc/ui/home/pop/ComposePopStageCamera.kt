@@ -7,6 +7,14 @@ internal fun Modifier.popStageCamera(frame: PopPlaybackFrame?, style: PopLyricsS
     if (frame == null || !allowMotion || style.camera == "off" || style.cameraPercent == 0) return this
     val cameraStyle = PopMotionOrchestration.cameraStyle(style)
     return graphicsLayer {
+        if (frame.interlude != null || frame.timeline == null) {
+            translationX = 0f
+            translationY = 0f
+            rotationZ = 0f
+            scaleX = 1f
+            scaleY = 1f
+            return@graphicsLayer
+        }
         val pose = PopStageMotion.sample(frame.cameraPosition.value, frame.cameraPath.value, cameraStyle)
         val classic = style.sizingMode == "classic"
         // Restore the camera's actual pan only for fixed phrase slots.

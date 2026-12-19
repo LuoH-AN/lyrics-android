@@ -3,17 +3,14 @@ package com.luoh.music.lrc.ui.home.pop
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -168,6 +165,7 @@ internal fun rememberPopPlayback(state: HomePresentationState, style: PopLyricsS
             // the active phrase span so sweeps, fades and transitions never drop or hitch.
             val waitMs = when {
                 interlude != null -> 0L
+                allowMotion && index < 0 && nextLineMs != null && nextLineMs > now && nextLineMs - now <= 4500L -> 0L
                 !allowMotion || timeline == null -> {
                     val onset = timeline?.tokens?.firstOrNull { it.startMs > now }?.startMs
                     (minOf(nextBoundary ?: state.clock.durationMs, onset ?: Long.MAX_VALUE) - now).coerceIn(1L, 1000L)
@@ -259,14 +257,26 @@ internal fun PopLyricsStage(state: HomePresentationState, modifier: Modifier, al
         Box(Modifier.fillMaxSize().padding(horizontal = with(density) { composition.insetX.toDp() },
             vertical = with(density) { composition.insetY.toDp() })) {
             if (frame.interlude != null || scenes == null) {
-                Column(Modifier.fillMaxWidth(.65f).align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(if (frame.index < 0) context.getString(R.string.intro) else context.getString(R.string.instrumental), color = foreground.copy(alpha = .7f))
-                    frame.interlude?.let { gap ->
-                        LinearProgressIndicator(progress = { gap.progress(position.value) },
-                            modifier = Modifier.fillMaxWidth().testTag("home_pop_interlude"), color = activeColor)
-                    }
+                val gap = frame.interlude
+                val kind = when {
+                    frame.index < 0 || (gap != null && gap.afterLine < 0) -> PopInterludeKind.INTRO
+                    gap != null && gap.afterLine >= state.document.lines.lastIndex -> PopInterludeKind.OUTRO
+                    else -> PopInterludeKind.INTERLUDE
                 }
+                PopInterludeStage(
+                    stageStyle = style.stageStyle,
+                    interlude = gap,
+                    kind = kind,
+                    firstLineStartMs = state.document.lines.firstOrNull()?.startMs,
+                    position = position,
+                    allowMotion = allowMotion,
+                    foreground = foreground,
+                    activeColor = activeColor,
+                    bloomTint = bloomTint,
+                    darkBackground = albumBackground,
+                    onLyricTap = onLyricTap,
+                    interactive = interactive,
+                )
             } else {
                 val start = requireNotNull(frame.timeline).startMs
                 val sentenceDuration = if (retiring) duration else 0
@@ -351,6 +361,9 @@ private fun PopSentenceContent(scenes: PopScenes, builder: PopSceneBuilder, posi
             Modifier.fillMaxWidth().height(with(density) { composition.bodyHeight.toDp() })
                 .offset(y = with(density) { composition.bodyTop.toDp() }), requireNotNull(buffer), entering)
         if (caption != null) {
+            val stableClassicBottom = remember(scenes, composition.bodyHeight) {
+                scenes.pages.maxOfOrNull { it.bottom } ?: (composition.bodyHeight / 2f)
+            }
             Text(translation, style = translationStyle, maxLines = composition.captionLines, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.width(with(density) { composition.captionWidth.toDp() })
                     .height(with(density) { caption.size.height.toDp() }).align(Alignment.TopCenter)
@@ -361,12 +374,19 @@ private fun PopSentenceContent(scenes: PopScenes, builder: PopSceneBuilder, posi
                         val handoff = scenes.handoffs[window.current]
                         val progress = if (window.retiring != null && handoff.durationMs > 0L)
                             (position.value - handoff.startMs).toFloat() / handoff.durationMs else 1f
-                        fun bottom(index: Int) = if (classic) scenes.pages[index].bottom
+                        fun bottom(index: Int) = if (classic) stableClassicBottom
                             else requireNotNull(prepared).bottoms[index] + composition.bodyTop
                         val maxTop = if (classic) composition.bodyHeight + composition.captionReserve - caption.size.height
                             else composition.bodyHeight + composition.bodyTop * 2f - caption.size.height
                         IntOffset(0, popCaptionTop(bottom(window.current), window.retiring?.let { bottom(it) },
                             progress, composition.captionGap, maxTop).roundToInt())
+                    }.graphicsLayer {
+                        if (entering && allowMotion && durationMs > 0) {
+                            val lagMs = minOf(60L, durationMs / 5L)
+                            val span = (durationMs - lagMs).coerceAtLeast(1L)
+                            val t = popSmoothstep(((position.value - startMs - lagMs).toFloat() / span).coerceIn(0f, 1f))
+                            alpha = 0.35f + 0.65f * t
+                        }
                     }.testTag(if (entering) "home_pop_translation" else "home_pop_retiring_translation"))
         }
     }
@@ -427,6 +447,7 @@ private fun PopLyricCanvas(scenes: PopScenes, position: State<Long>, style: PopL
                     density = densityPx,
                     animated = animated,
                     travelPercent = style.travelPercent,
+                    allowMotion = allowMotion,
                 )
             }
         }

@@ -91,7 +91,7 @@ internal fun HomeAlignmentSettings(
     )
 
     if (displayMode == HomeLyricsPrefs.POP) {
-        PopLyricSettings(context, revision, appearance, ::saveStyle)
+        PopLyricSettings(context, revision, appearance, albumBackground, ::saveStyle)
     } else {
         ScrollingLyricSettings(context, revision, appearance, onNavigate)
         HomeTypographySettings(
@@ -258,6 +258,7 @@ private fun PopLyricSettings(
     context: Context,
     revision: Int,
     appearance: HomeLyricAppearance,
+    albumBackground: Boolean,
     onAppearanceChange: ((HomeLyricAppearance) -> HomeLyricAppearance) -> Unit,
 ) {
     val style = remember(revision) { PopLyricsPrefs.style(context) }
@@ -271,7 +272,7 @@ private fun PopLyricSettings(
     SettingsGroup(
         title = context.getString(R.string.preview),
         bottomPadding = 20.dp,
-        items = listOf({ PopLyricPreview(style, appearance) }),
+        items = listOf({ PopLyricPreview(style, appearance, albumBackground) }),
     )
 
     PopStyleAndSchemeSettings(context, revision, style, appearance)

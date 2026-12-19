@@ -248,6 +248,7 @@ internal fun ClassicPopLyricCanvas(
                                 animated = animated,
                                 hadPreLitMist = hasPreLitMist,
                                 travelPercent = style.travelPercent,
+                                allowMotion = allowMotion,
                             )
                         }
                     }

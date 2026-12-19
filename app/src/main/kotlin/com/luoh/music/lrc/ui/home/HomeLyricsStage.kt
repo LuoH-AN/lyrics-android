@@ -3,6 +3,7 @@ package com.luoh.music.lrc.ui.home
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -45,13 +46,16 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,8 +72,10 @@ import com.luoh.music.lrc.ui.home.pop.PopLyricsStyle
 import com.luoh.music.lrc.ui.home.pop.PopPlaybackFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sin
 
 @Composable
 internal fun HomeLyricsStage(state: HomePresentationState, modifier: Modifier = Modifier, albumBackground: Boolean = false,
@@ -247,16 +253,44 @@ private val HomeInterludeRowHeight = 88.dp
 @Composable
 private fun HomeInterludeProgress(interlude: LyricInterlude, position: State<Long>, color: Color) {
     val context = LocalContext.current
+    val allowMotion = LocalAgoraMotionPolicy.current.allowSpatialTransitions
     Box(Modifier.fillMaxWidth().height(HomeInterludeRowHeight).testTag("home_interlude_row"),
         contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            progress = { interlude.progress(position.value) },
-            modifier = Modifier.size(32.dp).testTag("home_interlude_progress")
-                .semantics { contentDescription = context.getString(R.string.instrumental_progress) },
-            color = color,
-            trackColor = color.copy(alpha = .16f),
-            strokeWidth = 3.dp,
-        )
+        Canvas(
+            modifier = Modifier.size(width = 64.dp, height = 32.dp)
+                .testTag("home_interlude_progress")
+                .semantics {
+                    contentDescription = context.getString(R.string.instrumental_progress)
+                    progressBarRangeInfo = ProgressBarRangeInfo(interlude.progress(position.value), 0f..1f)
+                },
+        ) {
+            val now = position.value
+            val progress = interlude.progress(now)
+            val envelope = if (!allowMotion) 1f else {
+                val enter = ((now - interlude.startMs).coerceAtLeast(0L) / 360f).coerceIn(0f, 1f)
+                val exit = ((interlude.endMs - now).coerceAtLeast(0L) / 420f).coerceIn(0f, 1f)
+                val t = min(enter, exit)
+                t * t * (3f - 2f * t)
+            }
+            if (envelope <= 0.004f) return@Canvas
+            val spacing = 16.dp.toPx()
+            val baseRadius = 4.2.dp.toPx()
+            val startX = size.width / 2f - spacing
+            val cy = size.height / 2f
+            for (index in 0..2) {
+                val raw = ((progress * 3f) - index).coerceIn(0f, 1f)
+                val smooth = raw * raw * (3f - 2f * raw)
+                val activeWave = if (allowMotion && raw in 0.01f..0.99f) sin(raw * PI).toFloat() * 0.14f else 0f
+                val breath = if (allowMotion) sin(now / 580.0 - index * 0.85).toFloat() * 0.05f else 0f
+                val radius = baseRadius * (0.85f + 0.18f * smooth + activeWave + breath)
+                val alpha = (0.22f + 0.74f * smooth) * envelope
+                drawCircle(
+                    color = color.copy(alpha = alpha.coerceIn(0f, 1f)),
+                    radius = radius,
+                    center = Offset(startX + index * spacing, cy),
+                )
+            }
+        }
     }
 }
 

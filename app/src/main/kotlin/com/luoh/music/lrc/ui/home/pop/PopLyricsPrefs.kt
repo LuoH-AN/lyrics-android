@@ -11,9 +11,10 @@ internal object PopLyricsPrefs {
         removeLegacyPresentation(prefs)
         val defaults = PopLyricsStyle()
         if (prefs.getInt(KEY + "defaults_revision", 0) < 3 && prefs.getString(KEY + "preset", null) != "custom") {
-            // Apply this motion overhaul once on upgrade; subsequent edits remain user-owned.
-            save(context, defaults)
-            return defaults
+            // Apply the refined Flow baseline on fresh install or non-custom upgrade; user edits stay intact.
+            val baseline = PopStageStyle.defaultStyle()
+            save(context, baseline)
+            return baseline
         }
         if (prefs.getInt(KEY + "phrase_revision", 0) < 1) {
             // Only shorten the previous default; preserve other edits and saved snapshots.

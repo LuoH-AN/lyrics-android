@@ -82,6 +82,7 @@ internal fun DrawScope.drawStyledPopGlyph(
     mistOnly: Boolean = false,
     hadPreLitMist: Boolean = false,
     travelPercent: Int = 24,
+    allowMotion: Boolean = animated,
 ) {
     val safePhraseAlpha = phraseAlpha.coerceIn(0f, 1f)
     if (safePhraseAlpha <= 0.003f) return
@@ -109,6 +110,48 @@ internal fun DrawScope.drawStyledPopGlyph(
     val litColor = if (darkBackground) Color.White else activeColor
 
     if (!animated || entranceMs == 0L) {
+        if (allowMotion && !animated && entranceMs > 0L) {
+            // Line-by-line LRC or translation-only mode: give the whole sentence a restrained,
+            // playback-clocked stage entrance without fabricating word timestamps.
+            val lineElapsed = (now - token.startMs).coerceAtLeast(0L)
+            val lineWindow = when (stageStyle) {
+                PopStageStyle.KINETIC -> 280f
+                PopStageStyle.AMBIENT -> 480f
+                else -> 380f
+            }
+            val enterT = popSmoothstep((lineElapsed / lineWindow).coerceIn(0f, 1f))
+            val liftDp = when (stageStyle) {
+                PopStageStyle.KINETIC -> 8f
+                PopStageStyle.EDITORIAL -> 7f
+                PopStageStyle.AMBIENT -> 4.5f
+                else -> 5.5f
+            }
+            val liftPx = (1f - enterT) * liftDp * density
+            val lineScale = scale * (if (stageStyle == PopStageStyle.KINETIC) 0.97f + 0.03f * enterT else 0.988f + 0.012f * enterT)
+            val lineAlpha = (safeWordAlpha * safePhraseAlpha * (0.80f + 0.20f * enterT)).coerceIn(0f, 1f)
+            val lineColor = if (darkBackground) {
+                Color.White
+            } else {
+                lerp(foreground, litColor, if (stageStyle == PopStageStyle.EDITORIAL) 0.12f * enterT else 0.22f * enterT)
+            }
+            val fixedGlowBlurPx = (if (stageStyle == PopStageStyle.AMBIENT) 10f else 8f) * density
+            val glowAlpha = if (darkBackground && stageStyle != PopStageStyle.EDITORIAL) {
+                ((if (stageStyle == PopStageStyle.AMBIENT) 0.22f else 0.24f) * enterT * safePhraseAlpha).coerceIn(0f, 1f)
+            } else 0f
+            val lineShadow = if (glowAlpha > 0.01f) {
+                Shadow(bloomTint.copy(alpha = glowAlpha), Offset.Zero, fixedGlowBlurPx)
+            } else Shadow.None
+
+            withTransform({
+                translate(centerX, centerY + liftPx)
+                scale(lineScale, lineScale, pivot = Offset.Zero)
+                if (rotation != 0f) rotate(rotation, pivot = Offset.Zero)
+                translate(-pivotOffsetX, -pivotOffsetY)
+            }) {
+                drawText(glyph.layout, color = lineColor, alpha = lineAlpha, shadow = lineShadow)
+            }
+            return
+        }
         withTransform({
             translate(centerX, centerY)
             scale(scale, scale, pivot = Offset.Zero)

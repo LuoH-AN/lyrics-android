@@ -8,8 +8,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -20,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.luoh.music.lrc.lyrics.LyricClock
 import com.luoh.music.lrc.lyrics.LyricDocument
+import com.luoh.music.lrc.lyrics.LyricInterlude
 import com.luoh.music.lrc.lyrics.LyricLine
 import com.luoh.music.lrc.lyrics.LyricWord
 import com.luoh.music.lrc.ui.agora.AgoraMotionPolicy
@@ -28,10 +31,13 @@ import com.luoh.music.lrc.ui.home.ComposeHomeScreen
 import com.luoh.music.lrc.ui.home.HomeLyricAppearance
 import com.luoh.music.lrc.ui.home.HomeLyricsPrefs
 import com.luoh.music.lrc.ui.home.HomePresentationState
+import com.luoh.music.lrc.ui.home.pop.PopInterludeKind
 import com.luoh.music.lrc.ui.home.pop.PopLyricsPrefs
 import com.luoh.music.lrc.ui.home.pop.PopLyricsStage
 import com.luoh.music.lrc.ui.home.pop.PopLyricsStyle
 import com.luoh.music.lrc.ui.home.pop.PopPlaybackFrame
+import com.luoh.music.lrc.ui.home.pop.PopStageStyle
+import com.luoh.music.lrc.ui.home.pop.popInterludeVisualState
 import com.luoh.music.lrc.ui.home.pop.rememberPopPlayback
 import org.junit.Assert.*
 import org.junit.Before
@@ -251,5 +257,26 @@ class ComposePopLyricsTest {
         compose.onNodeWithTag("home_pop_stage").assertDoesNotExist()
         compose.runOnIdle { state.setLyrics(LyricDocument(emptyList(), true)) }
         compose.onNodeWithText("未找到歌词").assertIsDisplayed()
+    }
+
+    @Test fun styledInterludeExposesProgressAcrossAllStageStylesAndHandlesShortIntros() {
+        val gap = LyricInterlude(afterLine = 0, startMs = 4000, endMs = 11000)
+        val startState = popInterludeVisualState(4000, gap, 1000, PopInterludeKind.INTERLUDE, allowMotion = true)
+        val midState = popInterludeVisualState(7500, gap, 1000, PopInterludeKind.INTERLUDE, allowMotion = true)
+        val exitState = popInterludeVisualState(10900, gap, 1000, PopInterludeKind.INTERLUDE, allowMotion = true)
+        assertTrue(midState.envelope > startState.envelope && midState.envelope > exitState.envelope)
+        assertTrue(exitState.exitGather > 0.5f)
+        assertFalse(popInterludeVisualState(900, null, 1000, PopInterludeKind.INTRO, allowMotion = true).visible)
+        assertTrue(popInterludeVisualState(1200, null, 3000, PopInterludeKind.INTRO, allowMotion = true).visible)
+
+        HomeLyricsPrefs.saveDisplayMode(context, HomeLyricsPrefs.POP)
+        state.setProgress(7500, false)
+        show()
+        for (stageStyle in PopStageStyle.ALL) {
+            compose.runOnIdle { PopLyricsPrefs.save(context, PopStageStyle.applyTo(PopLyricsStyle(), stageStyle)) }
+            compose.onNodeWithTag("home_pop_interlude")
+                .assertIsDisplayed()
+                .assertRangeInfoEquals(ProgressBarRangeInfo(.5f, 0f..1f))
+        }
     }
 }

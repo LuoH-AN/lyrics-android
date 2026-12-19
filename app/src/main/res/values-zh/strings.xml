@@ -377,6 +377,7 @@
     <string name="original_text_size">原文字号</string>
     <string name="original_title_restored">已恢复原名</string>
     <string name="other_versions">候选版本</string>
+    <string name="outro">尾奏</string>
     <string name="overlay_notification_description">锁定、解锁或关闭歌词</string>
     <string name="overlay_notifications_off">未开启</string>
     <string name="overlay_preview_translation_fifth">直到明天</string>
@@ -404,8 +405,11 @@
     <string name="playback_position">播放进度 %1$s / %2$s</string>
     <string name="please_wait">正在处理…</string>
     <string name="pop_preview_first_line">让音乐陪着你穿过城市的灯火到天亮</string>
+    <string name="pop_preview_first_translation">Let the music carry you through the city lights</string>
     <string name="pop_preview_last_line">把这一刻留下</string>
+    <string name="pop_preview_last_translation">Hold on to this moment</string>
     <string name="pop_preview_second_line">跟着节奏向前奔跑不要停下脚步</string>
+    <string name="pop_preview_second_translation">Follow the rhythm and never slow down</string>
     <string name="position_and_controls">位置与操作</string>
     <string name="preset_converge_description">聚合入场、扩散切换</string>
     <string name="preset_default_description">错落、跟随</string>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,9 +26,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -171,9 +175,20 @@ internal fun ComposeHomeScreen(
                 val playerLimit = if (landscape) minOf(340.dp, maxWidth * .42f)
                     else (maxWidth - 32.dp).coerceAtLeast(80.dp)
                 // Keep lyric packing stable while the landscape controls follow a vertical gesture.
-                val sideSpace = if (!immersive && !syncBarActive && landscape && playerMode != HOME_PLAYER_COVER) playerLimit + 28.dp else 0.dp
-                val bottomSpace = if (immersive && !syncBarActive) 0.dp else if (syncBarActive || !landscape || playerMode == HOME_PLAYER_COVER)
+                val targetSideSpace = if (!immersive && !syncBarActive && landscape && playerMode != HOME_PLAYER_COVER) playerLimit + 28.dp else 0.dp
+                val targetBottomSpace = if (immersive && !syncBarActive) 0.dp else if (syncBarActive || !landscape || playerMode == HOME_PLAYER_COVER)
                     with(density) { playerSize.height.toDp() } + 20.dp else 12.dp
+                val insetDuration = if (policy.allowSpatialTransitions && playerSize.height > 0 && lastLandscape == landscape) 280 else 0
+                val sideSpace by animateDpAsState(
+                    targetValue = targetSideSpace,
+                    animationSpec = tween(insetDuration, easing = FastOutSlowInEasing),
+                    label = "homeStageSideSpace",
+                )
+                val bottomSpace by animateDpAsState(
+                    targetValue = targetBottomSpace,
+                    animationSpec = tween(insetDuration, easing = FastOutSlowInEasing),
+                    label = "homeStageBottomSpace",
+                )
                 HomeLyricsStage(state,
                     Modifier.fillMaxSize().padding(
                         start = if (!playerDockRight) sideSpace else 0.dp,
@@ -207,9 +222,18 @@ internal fun ComposeHomeScreen(
                                 IntOffset(insetPx + ((screenWidthPx - playerSize.width - insetPx * 2).coerceAtLeast(0) * dockFraction).roundToInt(), -insetPx)
                             }, albumBackground = darkAlbumBackground)
                 }
-                if (immersive && controlsVisible) TextButton(onClick = { immersive = false },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                    Text(context.getString(R.string.exit_immersive_mode), color = if (darkAlbumBackground) Color.White else MaterialTheme.colorScheme.primary)
+                if (immersive && controlsVisible) TextButton(
+                    onClick = { immersive = false },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.textButtonColors(
+                        containerColor = if (darkAlbumBackground) Color.Black.copy(alpha = 0.36f)
+                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
+                        contentColor = if (darkAlbumBackground) Color.White else MaterialTheme.colorScheme.primary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                ) {
+                    Text(context.getString(R.string.exit_immersive_mode))
                 }
             }
         }
