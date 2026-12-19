@@ -146,7 +146,7 @@ internal fun AppStarPromptDialog(
                 runCatching {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.REPO_URL)))
                 }.onFailure {
-                    Toast.makeText(context, context.getString(R.string.could_not_open_link), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.could_not_open_this_page), Toast.LENGTH_SHORT).show()
                 }
             }) {
                 Text(context.getString(R.string.star_on_github))

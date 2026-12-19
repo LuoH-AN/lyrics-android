@@ -243,7 +243,7 @@ internal fun FeedbackDialog(onDismiss: () -> Unit) {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             onDismiss()
                         }.onFailure {
-                            Toast.makeText(context, context.getString(R.string.could_not_open_link), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.could_not_open_this_page), Toast.LENGTH_SHORT).show()
                         }
                     },
                 ) {
