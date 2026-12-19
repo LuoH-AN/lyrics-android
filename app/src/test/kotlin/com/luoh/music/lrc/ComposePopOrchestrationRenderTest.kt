@@ -164,12 +164,14 @@ class ComposePopOrchestrationRenderTest {
                 val caption = compose.onNodeWithTag("home_pop_translation", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 val background = bitmap.getPixel(0, 0)
                 var left = Int.MAX_VALUE; var right = -1; var top = Int.MAX_VALUE; var bottom = -1
-                for (y in stage.top.toInt() until caption.top.toInt()) for (x in stage.left.toInt() until stage.right.toInt()) {
-                    val pixel = bitmap.getPixel(x, y)
-                    val contrast = abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(background)) +
-                        abs(android.graphics.Color.green(pixel) - android.graphics.Color.green(background)) +
-                        abs(android.graphics.Color.blue(pixel) - android.graphics.Color.blue(background))
-                    if (contrast > 300) { left = minOf(left, x); right = maxOf(right, x); top = minOf(top, y); bottom = maxOf(bottom, y) }
+                for (y in stage.top.toInt().coerceAtLeast(0) until caption.top.toInt().coerceAtMost(bitmap.height)) {
+                    for (x in stage.left.toInt().coerceAtLeast(0) until stage.right.toInt().coerceAtMost(bitmap.width)) {
+                        val pixel = bitmap.getPixel(x, y)
+                        val contrast = abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(background)) +
+                            abs(android.graphics.Color.green(pixel) - android.graphics.Color.green(background)) +
+                            abs(android.graphics.Color.blue(pixel) - android.graphics.Color.blue(background))
+                        if (contrast > 300) { left = minOf(left, x); right = maxOf(right, x); top = minOf(top, y); bottom = maxOf(bottom, y) }
+                    }
                 }
                 if (sizingMode == "focus") {
                     assertTrue("$orientation at $time: few visible words retain large type", right - left >= width *
