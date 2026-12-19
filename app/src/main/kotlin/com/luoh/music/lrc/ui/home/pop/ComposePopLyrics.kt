@@ -31,14 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -157,28 +153,33 @@ internal fun rememberPopPlayback(state: HomePresentationState, style: PopLyricsS
                 else timeline?.nextChangeDelayMs(now, nextBoundary, style) ?: 1000L
             val cameraDelay = PopStageMotion.nextChangeDelayMs(now, cameraPath.value, style)
             val cameraMoving = allowMotion && interlude == null && cameraDelay == 0L
-            val continuousStageEffect = allowMotion && interlude == null && timeline != null && when (style.stageStyle) {
-                PopStageStyle.CINEMA -> timeline.wordTimed && timeline.tokens.any { now in it.startMs until it.endMs }
-                PopStageStyle.EDITORIAL -> now in timeline.startMs until timeline.endMs
-                PopStageStyle.AMBIENT -> now in timeline.startMs until timeline.endMs
-                else -> false
-            }
-            // Words and camera share the same display frame. A nanosecond threshold would
-            // accidentally skip frames on 120 Hz panels whose vsync intervals vary slightly.
+            val activeSpanStartMs = timeline?.let {
+                it.startMs - (timing?.lookaheadMs?.maxOrNull() ?: style.lookaheadMs.toLong())
+            } ?: Long.MAX_VALUE
+            val activeSpanEndMs = timeline?.let {
+                val passEnd = timing?.let { t ->
+                    t.passStartMs.indices.maxOfOrNull { i -> t.passStartMs[i] + t.passMs[i] }
+                } ?: it.endMs
+                maxOf(it.endMs, passEnd) + POP_LYRIC_SETTLE_MS
+            } ?: Long.MIN_VALUE
+            val activePhraseAnimating = allowMotion && interlude == null && timeline != null &&
+                now in activeSpanStartMs..activeSpanEndMs
+            // Words and camera share the same display frame. Stay locked to vsync throughout
+            // the active phrase span so sweeps, fades and transitions never drop or hitch.
             val waitMs = when {
                 interlude != null -> 0L
                 !allowMotion || timeline == null -> {
                     val onset = timeline?.tokens?.firstOrNull { it.startMs > now }?.startMs
                     (minOf(nextBoundary ?: state.clock.durationMs, onset ?: Long.MAX_VALUE) - now).coerceIn(1L, 1000L)
                 }
-                index > 0 && timing != null && timeline != null &&
+                index > 0 && timing != null &&
                     now - timeline.startMs in 0L until timing.transitionMs.toLong() -> 0L
                 phraseMotionUntil.value?.let { now < it } == true -> 0L
-                continuousStageEffect -> 0L
+                activePhraseAnimating -> 0L
                 (style.continuousCameraMotion || cameraMoving) && interlude == null -> 0L
                 else -> minOf(wordDelay, cameraDelay)
             }
-            if (waitMs > 0L) delay((waitMs / state.clock.speed).toLong().coerceIn(1L, 1000L))
+            if (waitMs > 16L) delay(((waitMs - 16L) / state.clock.speed).toLong().coerceIn(1L, 1000L))
             withFrameNanos { update() }
         }
     }
@@ -297,7 +298,6 @@ private fun PopSentenceContent(scenes: PopScenes, builder: PopSceneBuilder, posi
     connectCamera: Boolean = false) {
     val density = LocalDensity.current
     val densityPx = density.density
-    val opticalLayer = rememberGraphicsLayer()
     val classic = style.sizingMode == "classic"
     val translationStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = (appearance.translationSize * composition.captionScale).sp,
         lineHeight = (appearance.translationSize * composition.captionScale * 1.4f).sp, color = foreground.copy(alpha = .75f),
@@ -332,7 +332,7 @@ private fun PopSentenceContent(scenes: PopScenes, builder: PopSceneBuilder, posi
         } else 0f
         val retireScale = if (!entering && allowMotion && durationMs > 0 &&
             (style.stageStyle == PopStageStyle.CINEMA || style.stageStyle == PopStageStyle.AMBIENT)) {
-            1f - 0.045f * fraction
+            1f - 0.03f * popSmoothstep(fraction)
         } else 1f
         translationX = if (classic) pose.x else 0f
         translationY = (if (classic) pose.y else 0f) + retireDrift
@@ -342,22 +342,6 @@ private fun PopSentenceContent(scenes: PopScenes, builder: PopSceneBuilder, posi
             TransformOrigin(.5f, composition.bodyHeight * composition.anchor / size.height.coerceAtLeast(1f))
             else TransformOrigin.Center
         alpha = pose.alpha
-    }.drawWithContent {
-        val fraction = if (durationMs > 0) ((position.value - startMs).toFloat() / durationMs).coerceIn(0f, 1f) else 1f
-        val blurDp = if (allowMotion && durationMs > 0) {
-            popTransitionBlurDp(style.stageStyle, fraction, entering)
-        } else 0f
-        val effect = if (drawContext.canvas.nativeCanvas.isHardwareAccelerated &&
-            size.width >= 1f && size.height >= 1f) {
-            popOpticalBlurEffect(blurDp, densityPx)
-        } else null
-        if (effect != null) {
-            opticalLayer.renderEffect = effect
-            opticalLayer.record { this@drawWithContent.drawContent() }
-            drawLayer(opticalLayer)
-        } else {
-            drawContent()
-        }
     }.then(if (entering) Modifier else Modifier.clearAndSetSemantics {})) {
         if (classic) ClassicPopLyricCanvas(scenes, builder, position, style, allowMotion, foreground, activeColor,
             bloomTint, darkBackground,
@@ -403,7 +387,7 @@ private fun PopLyricCanvas(scenes: PopScenes, position: State<Long>, style: PopL
         val prepared = buffer.prepare(now)
         val stageStyle = style.stageStyle
         val densityPx = density
-        fun drawPhrase(pageIndex: Int, isCurrent: Boolean) {
+        fun drawPhrase(pageIndex: Int) {
             val alpha = prepared.alphas[pageIndex]
             if (alpha <= 0f) return
             val page = scenes.pages[pageIndex]
@@ -412,93 +396,11 @@ private fun PopLyricCanvas(scenes: PopScenes, position: State<Long>, style: PopL
             val centerY = prepared.centersY[pageIndex]
             val fit = prepared.fits[pageIndex]
 
-            var focusX = size.width / 2f
-            var focusY = size.height / 2f
-            var activeEnergy = 0f
-            var onsetFlash = 0f
-            var phraseLeft = Float.POSITIVE_INFINITY
-            var phraseRight = Float.NEGATIVE_INFINITY
-            var phraseBottom = Float.NEGATIVE_INFINITY
             for (index in page.glyphs.indices) {
                 val frame = prepared.glyphs[pageIndex][index]
                 if (frame[4] <= 0f) continue
-                val token = page.timeline.tokens[index]
-                val gx = size.width / 2f + (frame[0] - centerX) * fit
-                val gy = size.height / 2f + (frame[1] - centerY) * fit
-                val halfW = frame[6] * fit
-                val halfH = frame[7] * fit
-                phraseLeft = minOf(phraseLeft, gx - halfW)
-                phraseRight = maxOf(phraseRight, gx + halfW)
-                phraseBottom = maxOf(phraseBottom, gy + halfH)
-                if (animated && now >= token.startMs && frame[5] < 0.99f) {
-                    focusX = gx
-                    focusY = gy
-                    val sustain = popSustainLuminance(token, now, animated)
-                    activeEnergy = maxOf(activeEnergy, (1f - frame[5]) * (0.65f + 0.35f * sustain))
-                    onsetFlash = maxOf(onsetFlash, popOnsetFlash(token, now, frame[5], animated))
-                }
-            }
-
-            if (enteringSentence && isCurrent && allowMotion) {
-                drawPopStageAtmosphere(
-                    stageStyle = stageStyle,
-                    now = now,
-                    focusX = focusX,
-                    focusY = focusY,
-                    activeEnergy = activeEnergy,
-                    onsetFlash = onsetFlash,
-                    phraseAlpha = alpha,
-                    bloomTint = bloomTint,
-                    darkBackground = darkBackground,
-                )
-            }
-
-            for (index in page.glyphs.indices) {
-                val frame = prepared.glyphs[pageIndex][index]
                 val glyph = page.glyphs[index]
                 val token = page.timeline.tokens[index]
-                if (frame[4] <= 0f) {
-                    // Subtle anticipatory pre-glow mist for upcoming words that already fit cleanly on stage.
-                    if (enteringSentence && animated && PopStageStyle.showsPreLitMist(stageStyle) && !glyph.ink.isEmpty) {
-                        val untilStart = token.startMs - now
-                        if (untilStart in 1L..650L) {
-                            val gx = size.width / 2f + (glyph.slot.x - centerX) * fit
-                            val gy = size.height / 2f + (glyph.slot.y - centerY) * fit
-                            val mistScale = page.scale * glyph.baseScale * fit
-                            val halfW = glyph.ink.width * mistScale * 0.5f
-                            val halfH = glyph.ink.height * mistScale * 0.5f
-                            if (gx - halfW >= 8f && gx + halfW <= size.width - 8f &&
-                                gy - halfH >= 8f && gy + halfH <= size.height - 8f) {
-                                val fadeIn = (1f - untilStart / 650f).coerceIn(0f, 1f)
-                                drawStyledPopGlyph(
-                                    stageStyle = stageStyle,
-                                    glyph = glyph,
-                                    token = token,
-                                    now = now,
-                                    elapsed = -untilStart,
-                                    entranceMs = page.timing.entranceMs[index],
-                                    passed = 0f,
-                                    wordAlpha = 0f,
-                                    phraseAlpha = alpha * fadeIn * 0.85f,
-                                    centerX = gx,
-                                    centerY = gy,
-                                    scale = mistScale,
-                                    rotation = 0f,
-                                    pivotOffsetX = glyph.ink.center.x,
-                                    pivotOffsetY = glyph.ink.center.y,
-                                    foreground = foreground,
-                                    activeColor = activeColor,
-                                    bloomTint = bloomTint,
-                                    darkBackground = darkBackground,
-                                    density = densityPx,
-                                    animated = animated,
-                                    mistOnly = true,
-                                )
-                            }
-                        }
-                    }
-                    continue
-                }
                 val elapsed = now - (token.startMs - page.timing.lookaheadMs[index] + token.visualDelayMs)
                 val gx = size.width / 2f + (frame[0] - centerX) * fit
                 val gy = size.height / 2f + (frame[1] - centerY) * fit
@@ -526,23 +428,8 @@ private fun PopLyricCanvas(scenes: PopScenes, position: State<Long>, style: PopL
                     animated = animated,
                 )
             }
-
-            if (isCurrent && stageStyle == PopStageStyle.EDITORIAL && phraseLeft.isFinite()) {
-                drawEditorialProgressRule(
-                    now = now,
-                    timeline = page.timeline,
-                    phraseCenterX = (phraseLeft + phraseRight) / 2f,
-                    phraseWidth = (phraseRight - phraseLeft).coerceAtLeast(1f),
-                    phraseBottom = phraseBottom,
-                    phraseAlpha = alpha,
-                    foreground = foreground,
-                    activeColor = activeColor,
-                    darkBackground = darkBackground,
-                    density = densityPx,
-                )
-            }
         }
-        prepared.window.retiring?.let { drawPhrase(it, isCurrent = false) }
-        drawPhrase(prepared.window.current, isCurrent = true)
+        prepared.window.retiring?.let { drawPhrase(it) }
+        drawPhrase(prepared.window.current)
     }
 }

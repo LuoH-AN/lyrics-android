@@ -2,25 +2,18 @@ package com.luoh.music.lrc.ui.home.pop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,10 +37,9 @@ import com.luoh.music.lrc.ui.home.HomeLyricAppearance
 import com.luoh.music.lrc.ui.home.HomePresentationState
 import kotlinx.coroutines.delay
 
-/** A silent example using exactly the home renderer and its playback clock. */
+/** A silent example using the home renderer and its playback clock. */
 @Composable
-internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppearance, compact: Boolean = false,
-    onPin: (() -> Unit)? = null) {
+internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppearance) {
     val context = LocalContext.current
     val state = remember {
         fun line(start: Long, text: String, step: Long, lastHold: Long): LyricLine {
@@ -66,12 +58,16 @@ internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppeara
         val quick = line(requireNotNull(first.endMs), context.getString(R.string.pop_preview_second_line), 170, 500)
         val last = line(requireNotNull(quick.endMs), context.getString(R.string.pop_preview_last_line), 320, 1600)
         HomePresentationState().apply {
-            setSnapshot(HomePresentationState.Snapshot(track = context.getString(R.string.lyrics_preview), durationMs = requireNotNull(last.endMs) + 400))
+            setSnapshot(
+                HomePresentationState.Snapshot(
+                    track = context.getString(R.string.lyrics_preview),
+                    durationMs = requireNotNull(last.endMs) + 400,
+                ),
+            )
             setLyrics(LyricDocument(listOf(first, quick, last), true))
             setTranslationMode(LyricsOverlayService.TRANSLATION_ORIGINAL)
         }
     }
-    var play by rememberSaveable { mutableStateOf(true) }
     var visible by remember { mutableStateOf(false) }
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -79,37 +75,46 @@ internal fun PopLyricPreview(style: PopLyricsStyle, appearance: HomeLyricAppeara
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, _ -> resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); state.setActive(false); state.setProgress(state.clock.positionMs(), false) }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            state.setActive(false)
+            state.setProgress(state.clock.positionMs(), false)
+        }
     }
     val pageActive = LocalSettingsScrollRetentionActive.current
     val active = visible && resumed && pageActive
-    LaunchedEffect(active, play) {
+    LaunchedEffect(active) {
         state.setActive(active)
-        state.setProgress(state.clock.positionMs(), active && play)
-        while (active && play) {
-            delay(100)
+        state.setProgress(state.clock.positionMs(), active)
+        while (active) {
+            val remaining = (state.clock.durationMs - state.clock.positionMs()).coerceAtLeast(16L)
+            delay(minOf(remaining, 120L))
             if (state.clock.positionMs() >= state.clock.durationMs) state.setProgress(0, true)
         }
     }
     val frame = rememberPopPlayback(state, style)
     val allowMotion = LocalAgoraMotionPolicy.current.allowSpatialTransitions
-    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-        Box(Modifier.fillMaxWidth().height(if (compact) 156.dp else 260.dp).clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow).testTag("pop_lyric_preview")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(12.dp)
+            .height(232.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .testTag("pop_lyric_preview")
             .onGloballyPositioned {
                 val bounds = it.boundsInWindow()
                 visible = bounds.width > 0f && bounds.height > 0f && bounds.bottom > 0f && bounds.top < view.height
-            }) {
-            PopLyricsStage(state, Modifier.fillMaxSize().popStageCamera(frame, style, allowMotion),
-                false, appearance, style, frame, interactive = false)
-        }
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(onClick = { play = !play }) { Text(if (play) context.getString(R.string.pause) else context.getString(R.string.resume)) }
-            TextButton(onClick = { state.seek(0) }) { Text(context.getString(R.string.replay)) }
-            if (onPin != null) {
-                Spacer(Modifier.weight(1f))
-                FilledTonalButton(onClick = onPin) { Text(context.getString(R.string.pin_preview)) }
-            }
-        }
+            },
+    ) {
+        PopLyricsStage(
+            state,
+            Modifier.fillMaxSize().popStageCamera(frame, style, allowMotion),
+            false,
+            appearance,
+            style,
+            frame,
+            interactive = false,
+        )
     }
 }

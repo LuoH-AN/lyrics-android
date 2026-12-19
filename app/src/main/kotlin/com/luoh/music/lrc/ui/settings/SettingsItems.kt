@@ -165,7 +165,6 @@ internal fun SettingsChoiceItem(
     enabled: Boolean = true,
     summary: String? = null,
     optionSwatch: ((String) -> Color?)? = null,
-    optionDescription: ((String) -> String?)? = null,
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -213,29 +212,12 @@ internal fun SettingsChoiceItem(
                     options.forEach { (value, text) ->
                         val isSelected = value == selected
                         val swatch = optionSwatch?.invoke(value)
-                        val description = optionDescription?.invoke(value)?.takeIf { it.isNotBlank() }
                         AgoraDropdownMenuItem(
                             text = {
-                                if (description == null) {
-                                    Text(
-                                        text = text,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                } else {
-                                    Column(Modifier.padding(vertical = 2.dp)) {
-                                        Text(
-                                            text = text,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                        )
-                                        Text(
-                                            text = description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = text,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
                             },
                             leadingIcon = {
                                 when {

@@ -62,8 +62,6 @@ import com.luoh.music.lrc.ui.navigation.ComposeRoute
 internal fun HomeAlignmentSettings(
     context: Context,
     revision: Int,
-    previewPinned: Boolean = false,
-    onPinPreview: () -> Unit = {},
     onNavigate: (ComposeRoute) -> Unit = {},
 ) {
     val alignment = remember(revision) { HomeLyricsPrefs.alignment(context) }
@@ -92,7 +90,7 @@ internal fun HomeAlignmentSettings(
     )
 
     if (displayMode == HomeLyricsPrefs.POP) {
-        PopLyricSettings(context, revision, appearance, previewPinned, onPinPreview, ::saveStyle)
+        PopLyricSettings(context, revision, appearance, ::saveStyle)
     } else {
         ScrollingLyricSettings(context, revision, appearance, onNavigate)
         HomeTypographySettings(
@@ -247,8 +245,6 @@ private fun PopLyricSettings(
     context: Context,
     revision: Int,
     appearance: HomeLyricAppearance,
-    previewPinned: Boolean = false,
-    onPinPreview: () -> Unit = {},
     onAppearanceChange: ((HomeLyricAppearance) -> HomeLyricAppearance) -> Unit,
 ) {
     val style = remember(revision) { PopLyricsPrefs.style(context) }
@@ -259,13 +255,11 @@ private fun PopLyricSettings(
         PopLyricsPrefs.save(context, change(PopLyricsPrefs.style(context)).copy(preset = "custom"))
     }
 
-    if (!previewPinned) {
-        SettingsGroup(
-            title = context.getString(R.string.preview),
-            bottomPadding = 20.dp,
-            items = listOf({ PopLyricPreview(style, appearance, onPin = onPinPreview) }),
-        )
-    }
+    SettingsGroup(
+        title = context.getString(R.string.preview),
+        bottomPadding = 20.dp,
+        items = listOf({ PopLyricPreview(style, appearance) }),
+    )
 
     PopStyleAndSchemeSettings(context, revision, style, appearance)
 
@@ -751,22 +745,11 @@ private fun PopStyleAndSchemeSettings(
             PopStageStyle.AMBIENT to context.getString(R.string.pop_stage_ambient),
         )
     }
-    val stageDescriptions = remember(context) {
-        mapOf(
-            PopStageStyle.CINEMA to context.getString(R.string.pop_stage_cinema_desc),
-            PopStageStyle.KINETIC to context.getString(R.string.pop_stage_kinetic_desc),
-            PopStageStyle.EDITORIAL to context.getString(R.string.pop_stage_editorial_desc),
-            PopStageStyle.AMBIENT to context.getString(R.string.pop_stage_ambient_desc),
-        )
-    }
     val schemeOptions = remember(allSchemes, selectedScheme, context) {
         buildList {
             if (selectedScheme == null) add("_custom" to context.getString(R.string.custom))
             allSchemes.forEach { add(it.id to it.name) }
         }
-    }
-    val schemeDescriptions = remember(allSchemes) {
-        allSchemes.mapNotNull { scheme -> scheme.description?.let { scheme.id to it } }.toMap()
     }
     var naming by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -778,11 +761,9 @@ private fun PopStyleAndSchemeSettings(
             add {
                 SettingsChoiceItem(
                     title = context.getString(R.string.pop_stage_style),
-                    summary = stageDescriptions[style.stageStyle],
                     selected = style.stageStyle,
                     options = stageStyles,
                     icon = Icons.Default.Style,
-                    optionDescription = { stageDescriptions[it] },
                 ) { chosen ->
                     PopLyricsPrefs.save(context, PopStageStyle.applyTo(style, chosen))
                 }
@@ -793,7 +774,6 @@ private fun PopStyleAndSchemeSettings(
                     selected = selectedScheme?.id ?: "_custom",
                     options = schemeOptions,
                     icon = Icons.Default.Layers,
-                    optionDescription = { schemeDescriptions[it] },
                 ) { id ->
                     allSchemes.firstOrNull { it.id == id }?.let { PopLyricSchemes.apply(context, it) }
                 }

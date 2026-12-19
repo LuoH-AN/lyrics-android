@@ -2,39 +2,19 @@ package com.luoh.music.lrc.ui.settings
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.luoh.music.lrc.LyricsOverlayService
 import com.luoh.music.lrc.R
 import com.luoh.music.lrc.ui.agora.CollapsingSettingsScaffold
 import com.luoh.music.lrc.ui.agora.LocalSettingsScrollRetentionActive
 import com.luoh.music.lrc.ui.home.HomeLyricsPrefs
 import com.luoh.music.lrc.ui.home.HomeMotionPrefs
-import com.luoh.music.lrc.ui.home.pop.PopLyricPreview
-import com.luoh.music.lrc.ui.home.pop.PopLyricsPrefs
 import com.luoh.music.lrc.ui.navigation.ComposeRoute
 import com.luoh.music.lrc.ui.theme.ThemePrefs
 
@@ -59,9 +39,6 @@ internal fun SettingsCategoryContent(
         context.getSharedPreferences(HomeMotionPrefs.PREFS, Context.MODE_PRIVATE)
     }
     val revision = settingsPreferenceRevision(overlayPrefs, appPrefs, alignmentPrefs, motionPrefs)
-    var previewPinned by rememberSaveable(category) { mutableStateOf(false) }
-    val canPreview = normalizedCategory == "HOME" && HomeLyricsPrefs.displayMode(context) == HomeLyricsPrefs.POP
-    // Reading this state keeps business values current when the service or another page changes them.
     val title = remember(normalizedCategory) {
         when (normalizedCategory) {
             "ACCESS" -> context.getString(R.string.permissions_and_controls)
@@ -75,37 +52,17 @@ internal fun SettingsCategoryContent(
             else -> context.getString(R.string.settings)
         }
     }
-    CollapsingSettingsScaffold(title = title, onBack = onBack, floatingActionButton = {
-        if (canPreview && previewPinned) Surface(
-            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 24.dp),
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
-        ) {
-            Column {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(context.getString(R.string.preview), style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { previewPinned = false }) { Text(context.getString(R.string.collapse)) }
-                }
-                PopLyricPreview(PopLyricsPrefs.style(context), HomeLyricsPrefs.appearance(context), compact = true)
-            }
-        }
-    }) {
+    CollapsingSettingsScaffold(title = title, onBack = onBack) {
         when (normalizedCategory) {
             "ACCESS" -> DesktopAccessSettings(context)
             "OVERLAY" -> DesktopAppearanceSettings(context, overlayPrefs, revision)
             "SYNC" -> LyricsSyncSettings(context, overlayPrefs, revision, onNavigate)
             "LYRICS" -> LyricsContentSettings(context, overlayPrefs, revision, onNavigate)
             "APPEARANCE" -> AppAppearanceSettings(context, appPrefs, revision)
-            "HOME" -> HomeAlignmentSettings(context, revision, previewPinned, onPinPreview = { previewPinned = true }, onNavigate = onNavigate)
+            "HOME" -> HomeAlignmentSettings(context, revision, onNavigate = onNavigate)
             "MOTION" -> HomeMotionSettings(context, revision)
             "ABOUT" -> AboutSettings(context, onNavigate)
         }
-        if (canPreview && previewPinned) Spacer(Modifier.height(260.dp))
     }
 }
 

@@ -1,7 +1,6 @@
 package com.luoh.music.lrc.ui.library
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -42,9 +40,6 @@ import com.luoh.music.lrc.data.lyrics.WordLyricsCodec
 import com.luoh.music.lrc.lyrics.LyricLine
 import com.luoh.music.lrc.lyrics.LyricWord
 
-private const val WORD_MODE_VISUAL = 0
-private const val WORD_MODE_SOURCE = 1
-
 private data class EditableWordDraft(
     val id: Int,
     val text: String,
@@ -60,39 +55,28 @@ internal fun WordLyricsEditorSection(
     onWordLyricsChange: (TextFieldValue) -> Unit,
     onUpdateVisualLine: (lineIndex: Int, original: LyricLine, updated: LyricLine) -> Unit,
     onGenerateTemplate: () -> Unit,
-    onSyncToLyrics: () -> Unit,
     onFocusChange: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
-    var mode by rememberSaveable { mutableIntStateOf(WORD_MODE_VISUAL) }
+    var sourceMode by rememberSaveable { mutableStateOf(false) }
     var editingLineIndex by remember { mutableStateOf<Int?>(null) }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilterChip(
-                selected = mode == WORD_MODE_VISUAL,
-                onClick = { mode = WORD_MODE_VISUAL },
-                enabled = enabled,
-                label = { Text(context.getString(R.string.word_timing_visual_mode)) },
-            )
-            FilterChip(
-                selected = mode == WORD_MODE_SOURCE,
-                onClick = { mode = WORD_MODE_SOURCE },
-                enabled = enabled,
-                label = { Text(context.getString(R.string.word_timing_source_mode)) },
-            )
-            if (parsedLines.isNotEmpty()) {
-                TextButton(enabled = enabled, onClick = onSyncToLyrics) {
-                    Text(context.getString(R.string.sync_words_to_lyrics))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (parsedLines.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(enabled = enabled, onClick = { sourceMode = !sourceMode }) {
+                    Text(
+                        if (sourceMode) context.getString(R.string.word_timing_visual_mode)
+                        else context.getString(R.string.word_timing_source_mode),
+                    )
                 }
             }
         }
 
-        if (mode == WORD_MODE_SOURCE) {
+        if (sourceMode) {
             OutlinedTextField(
                 value = wordLyrics,
                 onValueChange = onWordLyricsChange,
@@ -125,10 +109,9 @@ internal fun WordLyricsEditorSection(
                             TextButton(enabled = enabled, onClick = onGenerateTemplate) {
                                 Text(context.getString(R.string.generate_word_template))
                             }
-                        } else {
-                            TextButton(enabled = enabled, onClick = { mode = WORD_MODE_SOURCE }) {
-                                Text(context.getString(R.string.word_timing_source_mode))
-                            }
+                        }
+                        TextButton(enabled = enabled, onClick = { sourceMode = true }) {
+                            Text(context.getString(R.string.word_timing_source_mode))
                         }
                     }
                 }

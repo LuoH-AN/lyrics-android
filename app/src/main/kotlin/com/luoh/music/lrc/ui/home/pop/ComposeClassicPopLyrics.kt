@@ -79,79 +79,37 @@ internal fun ClassicPopLyricCanvas(
         val rowGain = PopMotionOrchestration.handoffGain(progress, style.coordinateMotion, true)
         val stageStyle = style.stageStyle
         val isEditorial = stageStyle == PopStageStyle.EDITORIAL
+        val hasPreLitMist = PopStageStyle.showsPreLitMist(stageStyle)
 
-        fun drawPhrase(page: PopScene, pose: PopVisualPose, isCurrent: Boolean) {
+        fun drawPhrase(page: PopScene, pose: PopVisualPose) {
             if (pose.alpha <= 0f) return
             val timeline = page.timeline
             val timing = page.timing
             val animated = timeline.wordTimed && allowMotion
-
-            var focusX = width / 2f
-            var focusY = height / 2f
-            var activeEnergy = 0f
-            var onsetFlash = 0f
-            var phraseLeft = Float.POSITIVE_INFINITY
-            var phraseRight = Float.NEGATIVE_INFINITY
-            var phraseBottom = Float.NEGATIVE_INFINITY
-
-            for (index in page.glyphs.indices) {
-                val glyph = page.glyphs[index]
-                val token = timeline.tokens[index]
-                val halfW = glyph.layout.size.width * page.scale * glyph.baseScale * 0.5f
-                val halfH = glyph.layout.size.height * page.scale * glyph.baseScale * 0.5f
-                phraseLeft = minOf(phraseLeft, glyph.slot.x - halfW)
-                phraseRight = maxOf(phraseRight, glyph.slot.x + halfW)
-                phraseBottom = maxOf(phraseBottom, glyph.slot.y + halfH)
-                if (animated && now >= token.startMs) {
-                    val passed = if (timing.passMs[index] > 0L) {
-                        PopLyricMotion.pass(now - timing.passStartMs[index], timing.passMs[index])
-                    } else if (now >= timing.passStartMs[index]) 1f else 0f
-                    if (passed < 0.99f) {
-                        focusX = glyph.slot.x + pose.x
-                        focusY = glyph.slot.y + pose.y
-                        val sustain = popSustainLuminance(token, now, animated)
-                        activeEnergy = maxOf(activeEnergy, (1f - passed) * (0.7f + 0.3f * sustain))
-                        onsetFlash = maxOf(onsetFlash, popOnsetFlash(token, now, passed, animated))
-                    }
-                }
-            }
-
-            if (enteringSentence && isCurrent && allowMotion) {
-                drawPopStageAtmosphere(
-                    stageStyle = stageStyle,
-                    now = now,
-                    focusX = focusX,
-                    focusY = focusY,
-                    activeEnergy = activeEnergy,
-                    onsetFlash = onsetFlash,
-                    phraseAlpha = pose.alpha,
-                    bloomTint = bloomTint,
-                    darkBackground = darkBackground,
-                )
-            }
+            val animateRows = animated && !isEditorial && !hasPreLitMist
 
             withTransform({
                 translate(pose.x, pose.y)
                 scale(pose.scale, pose.scale, Offset(width / 2f, height / 2f))
             }) {
                 for (row in page.rows) {
-                    val enteredRow = if (animated && !isEditorial && row.entranceMs > 0L) {
+                    val enteredRow = if (animateRows && row.entranceMs > 0L) {
                         PopLyricMotion.enter(now - row.startMs, row.entranceMs)
                     } else 1f
-                    val passedRow = if (animated && !isEditorial && row.passMs > 0L) {
+                    val passedRow = if (animateRows && row.passMs > 0L) {
                         PopLyricMotion.pass(now - row.passStartMs, row.passMs)
                     } else 0f
-                    val rowLife = if (animated && !isEditorial) {
+                    val rowLife = if (animateRows) {
                         (1f - passedRow) * PopVisualMotion.travel(
                             (now - row.startMs).toFloat() / row.entranceMs.coerceAtLeast(1L),
                         )
                     } else 0f
-                    val sway = if (animated && !isEditorial) {
+                    val sway = if (animateRows) {
                         sin((now - row.startMs) / 650f) * row.travel * .12f * rowLife * rowGain
                     } else 0f
-                    val rowY = if (animated && !isEditorial) row.travel * .55f * (1f - enteredRow) * rowGain + sway else 0f
-                    val rowX = if (animated && !isEditorial) row.travelX * .55f * (1f - enteredRow) * rowGain else 0f
-                    val rowScale = if (animated && !isEditorial && row.travel > 0f) 1f - .04f * (1f - enteredRow) * rowGain else 1f
+                    val rowY = if (animateRows) row.travel * .55f * (1f - enteredRow) * rowGain + sway else 0f
+                    val rowX = if (animateRows) row.travelX * .55f * (1f - enteredRow) * rowGain else 0f
+                    val rowScale = if (animateRows && row.travel > 0f) 1f - .04f * (1f - enteredRow) * rowGain else 1f
 
                     withTransform({
                         translate(rowX, rowY)
@@ -162,8 +120,7 @@ internal fun ClassicPopLyricCanvas(
                             val glyph = page.glyphs[index]
                             val elapsed = now - (token.startMs - timing.lookaheadMs[index] + token.visualDelayMs)
                             if (animated && elapsed < 0L) {
-                                // Pre-lit upcoming phrase mist for Cinema and Ambient styles.
-                                if (PopStageStyle.showsPreLitMist(stageStyle) && token.text.isNotBlank()) {
+                                if (hasPreLitMist && token.text.isNotBlank()) {
                                     drawStyledPopGlyph(
                                         stageStyle = stageStyle,
                                         glyph = glyph,
@@ -191,35 +148,69 @@ internal fun ClassicPopLyricCanvas(
                                 }
                                 continue
                             }
-                            val entered = if (animated && timing.entranceMs[index] > 0L) {
-                                PopLyricMotion.enter(elapsed, timing.entranceMs[index])
-                            } else 1f
                             val passed = if (animated && timing.passMs[index] > 0L) {
                                 PopLyricMotion.pass(now - timing.passStartMs[index], timing.passMs[index])
                             } else if (animated && now >= timing.passStartMs[index]) 1f else 0f
-                            val fadeMs = minOf(140L, timing.entranceMs[index] / 3).coerceAtLeast(1L)
-                            val wordAlpha = if (animated) {
-                                val fadeIn = if (timing.entranceMs[index] == 0L || isEditorial) 1f
-                                else PopVisualMotion.travel(elapsed.toFloat() / fadeMs)
-                                fadeIn * (1f - passed * (1f - style.passedOpacityPercent / 100f))
-                            } else 1f
                             val targetScale = 1f + (glyph.dynamics.activeScale - 1f) * wordGain
-                            val entranceScale = if (isEditorial) 1f else .84f + entered * (targetScale - .84f)
-                            val scale = if (animated) {
-                                (entranceScale + (1f - entranceScale) * passed).coerceIn(.5f, glyph.dynamics.maxScale)
-                            } else 1f
                             val shake = if (isEditorial) PopSustainPose()
                             else PopSustainMotion.sample(if (animated) timing.sustain.getOrNull(index) else null, now)
-                            val remaining = if (animated && !isEditorial) 1f - entered else 0f
-                            val cx = glyph.slot.x + glyph.entranceOffset.x * remaining * wordGain +
-                                shake.xDp * densityPx * wordGain
-                            val cy = glyph.slot.y + glyph.entranceOffset.y * remaining * wordGain +
-                                shake.yDp * densityPx * wordGain
-                            val rot = if (animated && !isEditorial) {
-                                (glyph.angle * (1f - passed * .65f) +
-                                    style.rotationDegrees * glyph.dynamics.rotation * (1f - entered) +
-                                    shake.degrees) * wordGain
-                            } else 0f
+
+                            val wordAlpha: Float
+                            val scale: Float
+                            val cx: Float
+                            val cy: Float
+                            val rot: Float
+
+                            if (hasPreLitMist) {
+                                // Pre-lit words are already resting at their exact slot and 1.0x scale:
+                                // smoothly lift & expand in place with zero position or scale jump on onset.
+                                val activeLift = if (animated && timing.entranceMs[index] > 0L) {
+                                    popSmoothstep((elapsed.toFloat() / timing.entranceMs[index]).coerceIn(0f, 1f))
+                                } else 1f
+                                val passedT = popSmoothstep(passed)
+                                wordAlpha = if (animated) {
+                                    1f - passedT * (1f - style.passedOpacityPercent / 100f)
+                                } else 1f
+                                scale = if (animated) {
+                                    (1f + (targetScale - 1f) * activeLift * (1f - passedT))
+                                        .coerceIn(1f, glyph.dynamics.maxScale)
+                                } else 1f
+                                cx = glyph.slot.x + shake.xDp * densityPx * wordGain
+                                cy = glyph.slot.y + shake.yDp * densityPx * wordGain
+                                rot = if (animated) shake.degrees * wordGain else 0f
+                            } else if (isEditorial) {
+                                wordAlpha = if (animated) {
+                                    1f - popSmoothstep(passed) * (1f - style.passedOpacityPercent / 100f)
+                                } else 1f
+                                scale = 1f
+                                cx = glyph.slot.x
+                                cy = glyph.slot.y
+                                rot = 0f
+                            } else {
+                                val entered = if (animated && timing.entranceMs[index] > 0L) {
+                                    PopLyricMotion.enter(elapsed, timing.entranceMs[index])
+                                } else 1f
+                                val fadeMs = minOf(140L, timing.entranceMs[index] / 3).coerceAtLeast(1L)
+                                wordAlpha = if (animated) {
+                                    val fadeIn = if (timing.entranceMs[index] == 0L) 1f
+                                    else PopVisualMotion.travel(elapsed.toFloat() / fadeMs)
+                                    fadeIn * (1f - passed * (1f - style.passedOpacityPercent / 100f))
+                                } else 1f
+                                val entranceScale = .86f + entered * (targetScale - .86f)
+                                scale = if (animated) {
+                                    (entranceScale + (1f - entranceScale) * passed).coerceIn(.5f, glyph.dynamics.maxScale)
+                                } else 1f
+                                val remaining = if (animated) 1f - entered else 0f
+                                cx = glyph.slot.x + glyph.entranceOffset.x * remaining * wordGain +
+                                    shake.xDp * densityPx * wordGain
+                                cy = glyph.slot.y + glyph.entranceOffset.y * remaining * wordGain +
+                                    shake.yDp * densityPx * wordGain
+                                rot = if (animated) {
+                                    (glyph.angle * (1f - passed * .65f) +
+                                        style.rotationDegrees * glyph.dynamics.rotation * (1f - entered) +
+                                        shake.degrees) * wordGain
+                                } else 0f
+                            }
 
                             drawStyledPopGlyph(
                                 stageStyle = stageStyle,
@@ -243,25 +234,10 @@ internal fun ClassicPopLyricCanvas(
                                 darkBackground = darkBackground,
                                 density = densityPx,
                                 animated = animated,
-                                hadPreLitMist = PopStageStyle.showsPreLitMist(stageStyle),
+                                hadPreLitMist = hasPreLitMist,
                             )
                         }
                     }
-                }
-
-                if (isCurrent && isEditorial && phraseLeft.isFinite()) {
-                    drawEditorialProgressRule(
-                        now = now,
-                        timeline = timeline,
-                        phraseCenterX = (phraseLeft + phraseRight) / 2f,
-                        phraseWidth = (phraseRight - phraseLeft).coerceAtLeast(1f),
-                        phraseBottom = phraseBottom,
-                        phraseAlpha = pose.alpha,
-                        foreground = foreground,
-                        activeColor = activeColor,
-                        darkBackground = darkBackground,
-                        density = densityPx,
-                    )
                 }
             }
         }
@@ -270,9 +246,8 @@ internal fun ClassicPopLyricCanvas(
             drawPhrase(
                 scenes.pages[it],
                 PopMotionOrchestration.pose(phrasePlan, fraction, false, width, height),
-                isCurrent = false,
             )
         }
-        drawPhrase(current, PopMotionOrchestration.pose(phrasePlan, fraction, true, width, height), isCurrent = true)
+        drawPhrase(current, PopMotionOrchestration.pose(phrasePlan, fraction, true, width, height))
     }
 }
