@@ -7,6 +7,7 @@ import com.luoh.music.lrc.ui.home.HomeLyricsPrefs
 import com.luoh.music.lrc.ui.home.buildPetalPath
 import com.luoh.music.lrc.ui.home.buildRoundedRectClockwisePath
 import com.luoh.music.lrc.ui.home.homeCoverClipShape
+import com.luoh.music.lrc.update.AppFeedbackPromptPolicy
 import com.luoh.music.lrc.update.AppStarPromptPolicy
 import com.luoh.music.lrc.update.FeedbackCategory
 import com.luoh.music.lrc.update.FeedbackSubmitter
@@ -72,43 +73,69 @@ class AppUpdatesAndFeedbackTest {
         val day = AppStarPromptPolicy.DAY_MS
         val t0 = 1_760_000_000_000L
 
-        // Fresh install should never prompt immediately.
+        // First two launches do not prompt.
         AppStarPromptPolicy.recordSession(context, t0)
         assertFalse(AppStarPromptPolicy.shouldPrompt(context, t0))
+        AppStarPromptPolicy.recordSession(context, t0 + 1000L)
+        assertFalse(AppStarPromptPolicy.shouldPrompt(context, t0 + 1000L))
 
-        // Still under 5 days / 3 active days / 5 launches -> do not prompt.
-        AppStarPromptPolicy.recordSession(context, t0 + 1 * day)
-        AppStarPromptPolicy.recordSession(context, t0 + 2 * day)
-        AppStarPromptPolicy.recordSession(context, t0 + 3 * day)
-        assertFalse(AppStarPromptPolicy.shouldPrompt(context, t0 + 3 * day))
+        // 3rd launch triggers the Star prompt.
+        val t3 = t0 + 2000L
+        AppStarPromptPolicy.recordSession(context, t3)
+        assertTrue(AppStarPromptPolicy.shouldPrompt(context, t3))
 
-        // Reaches >= 5 days, >= 3 active days, >= 5 launches -> eligible once.
-        val t5 = t0 + 5 * day
-        AppStarPromptPolicy.recordSession(context, t5)
-        assertTrue(AppStarPromptPolicy.shouldPrompt(context, t5))
-
-        // First "Later" snoozes for 30 days.
-        AppStarPromptPolicy.snooze(context, t5)
-        assertFalse(AppStarPromptPolicy.shouldPrompt(context, t5 + 29 * day))
-        assertTrue(AppStarPromptPolicy.shouldPrompt(context, t5 + 31 * day))
-
-        // Second "Later" hits MAX_AUTO_REMINDERS -> stops auto-prompting permanently.
-        AppStarPromptPolicy.snooze(context, t5 + 31 * day)
-        assertFalse(AppStarPromptPolicy.shouldPrompt(context, t5 + 120 * day))
+        // "Later" snoozes for 7 days, up to 3 reminders total.
+        AppStarPromptPolicy.snooze(context, t3)
+        assertFalse(AppStarPromptPolicy.shouldPrompt(context, t3 + 6 * day))
+        assertTrue(AppStarPromptPolicy.shouldPrompt(context, t3 + 8 * day))
+        AppStarPromptPolicy.snooze(context, t3 + 8 * day)
+        assertTrue(AppStarPromptPolicy.shouldPrompt(context, t3 + 16 * day))
+        AppStarPromptPolicy.snooze(context, t3 + 16 * day)
+        assertFalse(AppStarPromptPolicy.shouldPrompt(context, t3 + 60 * day))
 
         // Marking starred immediately suppresses forever.
         context.getSharedPreferences(AppStarPromptPolicy.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
-        for (offset in 0L..5L) AppStarPromptPolicy.recordSession(context, t0 + offset * day)
-        assertTrue(AppStarPromptPolicy.shouldPrompt(context, t0 + 5 * day))
-        AppStarPromptPolicy.markStarred(context)
+        repeat(3) { AppStarPromptPolicy.recordSession(context, t0 + it * 1000L) }
+        assertTrue(AppStarPromptPolicy.shouldPrompt(context, t0 + 3000L))
+        AppStarPromptPolicy.markStarred(context, t0 + 3000L)
         assertFalse(AppStarPromptPolicy.shouldPrompt(context, t0 + 60 * day))
 
         // Marking "Don't ask again" suppresses forever.
         context.getSharedPreferences(AppStarPromptPolicy.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
-        for (offset in 0L..5L) AppStarPromptPolicy.recordSession(context, t0 + offset * day)
-        assertTrue(AppStarPromptPolicy.shouldPrompt(context, t0 + 5 * day))
-        AppStarPromptPolicy.markDismissedForever(context)
+        repeat(3) { AppStarPromptPolicy.recordSession(context, t0 + it * 1000L) }
+        assertTrue(AppStarPromptPolicy.shouldPrompt(context, t0 + 3000L))
+        AppStarPromptPolicy.markDismissedForever(context, t0 + 3000L)
         assertFalse(AppStarPromptPolicy.shouldPrompt(context, t0 + 60 * day))
+    }
+
+    @Test fun feedbackPromptPolicySeparatesFromStarPromptAndRespectsCooldown() {
+        val day = AppFeedbackPromptPolicy.DAY_MS
+        val t0 = 1_760_000_000_000L
+
+        // User reaches 3rd launch and stars the repo.
+        repeat(3) { AppStarPromptPolicy.recordSession(context, t0 + it * 1000L) }
+        AppStarPromptPolicy.markStarred(context, t0 + 3000L)
+        assertFalse(AppFeedbackPromptPolicy.shouldPrompt(context, t0 + 3000L))
+
+        // Even at 6 launches on the same day, wait at least 24h after the Star prompt.
+        repeat(3) { AppStarPromptPolicy.recordSession(context, t0 + (it + 4) * 1000L) }
+        assertFalse(AppFeedbackPromptPolicy.shouldPrompt(context, t0 + 10_000L))
+        assertTrue(AppFeedbackPromptPolicy.shouldPrompt(context, t0 + day + 10_000L))
+
+        // Snoozing delays 14 days, max 2 reminders.
+        val firstPrompt = t0 + day + 10_000L
+        AppFeedbackPromptPolicy.snooze(context, firstPrompt)
+        assertFalse(AppFeedbackPromptPolicy.shouldPrompt(context, firstPrompt + 13 * day))
+        assertTrue(AppFeedbackPromptPolicy.shouldPrompt(context, firstPrompt + 15 * day))
+        AppFeedbackPromptPolicy.snooze(context, firstPrompt + 15 * day)
+        assertFalse(AppFeedbackPromptPolicy.shouldPrompt(context, firstPrompt + 90 * day))
+
+        // Submitting feedback suppresses permanently.
+        context.getSharedPreferences(AppStarPromptPolicy.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        repeat(6) { AppStarPromptPolicy.recordSession(context, t0 + it * 1000L) }
+        assertTrue(AppFeedbackPromptPolicy.shouldPrompt(context, t0 + 10_000L))
+        AppFeedbackPromptPolicy.markSubmitted(context, t0 + 10_000L)
+        assertFalse(AppFeedbackPromptPolicy.shouldPrompt(context, t0 + 60 * day))
     }
 
     @Test fun feedbackPayloadAndGitHubIssueUrlIncludeCleanStructuredDetails() {

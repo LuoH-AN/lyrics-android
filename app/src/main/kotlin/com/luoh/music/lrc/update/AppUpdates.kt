@@ -52,6 +52,8 @@ class AppUpdateModel(application: Application) : AndroidViewModel(application) {
         private set
     var showStarPrompt by mutableStateOf(false)
         private set
+    var showFeedbackPrompt by mutableStateOf(false)
+        private set
     var showFeedbackDialog by mutableStateOf(false)
         private set
     private var request: Deferred<Result<UpdateChecker.Release>>? = null
@@ -65,10 +67,17 @@ class AppUpdateModel(application: Application) : AndroidViewModel(application) {
             AppStarPromptPolicy.recordSession(appContext)
         }
         checkAutomatically()
-        if (firstResume && release == null && !updateShownThisSession &&
-            AppStarPromptPolicy.shouldPrompt(appContext)
-        ) {
-            showStarPrompt = true
+        if (firstResume && release == null && !updateShownThisSession) {
+            when {
+                AppStarPromptPolicy.shouldPrompt(appContext) -> {
+                    AppStarPromptPolicy.markPromptShown(appContext)
+                    showStarPrompt = true
+                }
+                AppFeedbackPromptPolicy.shouldPrompt(appContext) -> {
+                    AppFeedbackPromptPolicy.markPromptShown(appContext)
+                    showFeedbackPrompt = true
+                }
+            }
         }
     }
 
@@ -145,6 +154,7 @@ class AppUpdateModel(application: Application) : AndroidViewModel(application) {
         // A clock correction must not suppress reminders indefinitely.
         if (!force && remaining in 1..SNOOZE_MS) return
         showStarPrompt = false
+        showFeedbackPrompt = false
         updateShownThisSession = true
         release = latest
     }
@@ -185,6 +195,22 @@ class AppUpdateModel(application: Application) : AndroidViewModel(application) {
         AppStarPromptPolicy.snooze(appContext)
         showStarPrompt = false
         showFeedbackDialog = true
+    }
+
+    fun openFeedbackFromPrompt() {
+        AppFeedbackPromptPolicy.snooze(appContext)
+        showFeedbackPrompt = false
+        showFeedbackDialog = true
+    }
+
+    fun snoozeFeedbackPrompt() {
+        AppFeedbackPromptPolicy.snooze(appContext)
+        showFeedbackPrompt = false
+    }
+
+    fun dismissFeedbackPromptForever() {
+        AppFeedbackPromptPolicy.markDismissedForever(appContext)
+        showFeedbackPrompt = false
     }
 
     fun closeFeedbackDialog() {
@@ -230,6 +256,12 @@ internal fun AppUpdateHost(content: @Composable () -> Unit) {
                     onFeedback = model::openFeedbackFromStarPrompt,
                     onLater = model::snoozeStarPrompt,
                     onDontAskAgain = model::dismissStarPromptForever,
+                )
+            } else if (model.release == null && model.showFeedbackPrompt) {
+                AppFeedbackPromptDialog(
+                    onWriteFeedback = model::openFeedbackFromPrompt,
+                    onLater = model::snoozeFeedbackPrompt,
+                    onDontAskAgain = model::dismissFeedbackPromptForever,
                 )
             }
             if (model.showFeedbackDialog) {

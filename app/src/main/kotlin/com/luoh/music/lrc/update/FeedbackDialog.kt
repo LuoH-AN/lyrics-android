@@ -219,6 +219,7 @@ internal fun FeedbackDialog(onDismiss: () -> Unit) {
                         val result = FeedbackSubmitter.submit(context, category, trimmed, contact)
                         submitting = false
                         result.onSuccess {
+                            AppFeedbackPromptPolicy.markSubmitted(context)
                             Toast.makeText(context, context.getString(R.string.feedback_submitted), Toast.LENGTH_SHORT).show()
                             onDismiss()
                         }.onFailure {
@@ -240,6 +241,7 @@ internal fun FeedbackDialog(onDismiss: () -> Unit) {
                     onClick = {
                         val url = FeedbackSubmitter.buildGitHubIssueUrl(category, trimmed, appVersion)
                         runCatching {
+                            AppFeedbackPromptPolicy.markSubmitted(context)
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             onDismiss()
                         }.onFailure {

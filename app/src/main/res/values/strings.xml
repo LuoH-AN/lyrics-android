@@ -731,6 +731,9 @@
     <string name="feedback_open_github">GitHub Issue</string>
     <string name="feedback_submitted">Thanks for your feedback!</string>
     <string name="feedback_submit_failed">Could not submit. Check your connection or use GitHub Issue.</string>
+    <string name="feedback_prompt_title">How is Desktop Lyrics working for you?</string>
+    <string name="feedback_prompt_message">Have a suggestion, feature idea, or issue to report? Share a quick note directly with the developer—no account required.</string>
+    <string name="write_feedback">Write feedback</string>
     <string name="cover_icon_shape">Cover icon shape</string>
     <string name="cover_shape_circle">Circle</string>
     <string name="cover_shape_rounded">Rounded square</string>

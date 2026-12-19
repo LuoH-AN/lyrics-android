@@ -731,6 +731,9 @@
     <string name="feedback_open_github">GitHub 提交</string>
     <string name="feedback_submitted">感谢你的反馈！</string>
     <string name="feedback_submit_failed">提交失败，请检查网络或改用 GitHub 提交</string>
+    <string name="feedback_prompt_title">用起来还顺手吗？</string>
+    <string name="feedback_prompt_message">如果有使用上的不便、想要的新功能，或歌词显示方面的建议，欢迎花几秒直接写给作者，无需登录即可提交。</string>
+    <string name="write_feedback">写点反馈</string>
     <string name="cover_icon_shape">歌曲封面形状</string>
     <string name="cover_shape_circle">圆形</string>
     <string name="cover_shape_rounded">圆角方形</string>
