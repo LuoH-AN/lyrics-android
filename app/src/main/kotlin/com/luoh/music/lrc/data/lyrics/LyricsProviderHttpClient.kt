@@ -134,8 +134,8 @@ internal class LyricsProviderHttpClient(
     }
 
     private companion object {
-        const val CONNECT_TIMEOUT_MS = 3_000
-        const val READ_TIMEOUT_MS = 6_000
+        const val CONNECT_TIMEOUT_MS = 2_500
+        const val READ_TIMEOUT_MS = 4_500
         const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
     }
 }

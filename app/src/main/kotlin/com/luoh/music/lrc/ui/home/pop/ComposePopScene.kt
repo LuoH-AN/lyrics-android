@@ -169,8 +169,11 @@ internal class PopSceneBuilder(private val cache: PopRenderCache, private val me
             val extents = layouts.mapIndexed { index, layout ->
                 val ink = glyphBounds[index]
                 val shake = renderTiming.sustain[index]
-                val wordScale = if (renderTimeline.wordTimed) dynamics[index].maxScale else 1f
-                val wordRotation = if (renderTimeline.wordTimed) style.rotationDegrees * dynamics[index].rotation else 0f
+                val rawWordScale = if (renderTimeline.wordTimed) dynamics[index].maxScale else 1f
+                val rawWordRotation = if (renderTimeline.wordTimed) style.rotationDegrees * dynamics[index].rotation else 0f
+                // Keep classic mode's overall text size steady when tuning single-word emphasis or rotation.
+                val wordScale = if (classic) 1f + (rawWordScale - 1f) * 0.35f else rawWordScale
+                val wordRotation = if (classic) rawWordRotation * 0.4f else rawWordRotation
                 val glyphScale = wordScale * emphasis[index] * 1.015f
                 val maxAngle = maxOf(kotlin.math.abs(angles[index]) + wordRotation * .1f,
                     kotlin.math.abs(angles[index] + wordRotation)) + (shake?.reachDegrees ?: 0f)
@@ -190,17 +193,19 @@ internal class PopSceneBuilder(private val cache: PopRenderCache, private val me
                 20f * density.density * style.rowMotionPercent / 100f *
                     PopMotionOrchestration.strength(style) * balance.row * spatial.row else 0f
             val rowTravelX = rowTravel * 1.6f
+            val reservedRowTravel = if (classic) rowTravel * 0.4f else rowTravel
+            val reservedRowTravelX = if (classic) rowTravelX * 0.4f else rowTravelX
             val fill = style.stageFillPercent / 100f
             val packingWidth = (width * (if (classic) .92f else fill)).coerceAtLeast(1f)
             val packingHeight = (height * (if (classic) .9f else fill)).coerceAtLeast(1f)
             val ranges = if (style.paginate && renderTimeline.wordTimed) {
                 if (classic) {
-                    val typicalHeight = extents.map { it.height + rowTravel * 2f }.sorted()[extents.size / 2]
+                    val typicalHeight = extents.map { it.height + reservedRowTravel * 2f }.sorted()[extents.size / 2]
                     val rowLimit = popLyricRowLimit(packingWidth, typicalHeight, layoutMode, style.lineWidthPercent)
                     val availableRows = (packingHeight / (typicalHeight + gap * style.rowGapPercent / 100f)).coerceIn(1f, 2f)
                     paginatePopLyrics(renderTimeline.tokens, measured.groups.penalties,
                         FloatArray(extents.size) { extents[it].width + gaps[it] },
-                        (rowLimit - rowTravelX * 2f).coerceAtLeast(1f) * availableRows, style.pageLength)
+                        (rowLimit - reservedRowTravelX * 2f).coerceAtLeast(1f) * availableRows, style.pageLength)
                 } else paginatePopLyrics(renderTimeline.tokens, measured.groups.penalties, style.pageLength)
             } else listOf(PopLyricPage(0, renderTimeline.tokens.size))
             fun buildPage(page: PopLyricPage): PopScene {
@@ -219,9 +224,9 @@ internal class PopSceneBuilder(private val cache: PopRenderCache, private val me
                     FloatArray(tokens.size) { glyphBounds[page.from + it].height }, packingWidth, packingHeight, gap,
                     layoutMode, reservedScale, reservedRotation, measured.groups.penalties.copyOfRange(page.from, page.until + 1),
                     extents.subList(page.from, page.until), gaps.copyOfRange(page.from, page.until + 1),
-                    gap * style.rowGapPercent / 100f, style.staggerPercent, style.lineWidthPercent, if (classic) rowTravel else 0f,
+                    gap * style.rowGapPercent / 100f, style.staggerPercent, style.lineWidthPercent, if (classic) reservedRowTravel else 0f,
                     maxFitScale = if (classic) style.classicScalePercent / 100f else 16f,
-                    horizontalMotionReach = if (classic) rowTravelX else 0f,
+                    horizontalMotionReach = if (classic) reservedRowTravelX else 0f,
                     layoutSeed = sceneSeed, fillViewport = !classic,
                     maxRows = if (style.paginate && renderTimeline.wordTimed) 2 else 4)
                 val travelX = 72f * density.density * style.travelPercent / 100f

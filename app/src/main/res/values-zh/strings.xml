@@ -704,4 +704,5 @@
     <string name="palette">配色</string>
     <string name="android_12_required">需要 Android 12 及以上</string>
     <string name="saved_sync_offsets_summary">查看或修改单曲偏移</string>
+    <string name="album_background_blur">背景模糊强度</string>
 </resources>

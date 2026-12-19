@@ -92,4 +92,18 @@ class HomeAlbumBackgroundTest {
         cover.recycle()
         assertNull(prepareHomeAlbumBackground(cover))
     }
+
+    @Test fun blurStrengthZeroPreservesSharpEdgeAndHigherStrengthBlursWider() {
+        val cover = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 160) for (x in 0 until 160) {
+            cover.setPixel(x, y, if (x < 80) Color.BLACK else Color.WHITE)
+        }
+        val sharp = requireNotNull(prepareHomeAlbumBackground(cover, blurPercent = 0))
+        val gentle = requireNotNull(prepareHomeAlbumBackground(cover, blurPercent = 25))
+        val strong = requireNotNull(prepareHomeAlbumBackground(cover, blurPercent = 100))
+        assertEquals(Color.BLACK, sharp.getPixel(79, 80))
+        assertEquals(Color.WHITE, sharp.getPixel(80, 80))
+        assertTrue(Color.red(strong.getPixel(72, 80)) > Color.red(gentle.getPixel(72, 80)))
+        sharp.recycle(); gentle.recycle(); strong.recycle(); cover.recycle()
+    }
 }

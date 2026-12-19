@@ -426,6 +426,7 @@ private fun PopLyricCanvas(scenes: PopScenes, position: State<Long>, style: PopL
                     darkBackground = darkBackground,
                     density = densityPx,
                     animated = animated,
+                    travelPercent = style.travelPercent,
                 )
             }
         }

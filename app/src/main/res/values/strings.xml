@@ -704,4 +704,5 @@
     <string name="palette">Palette</string>
     <string name="android_12_required">Requires Android 12 or later</string>
     <string name="saved_sync_offsets_summary">View or edit per-song offsets</string>
+    <string name="album_background_blur">Background blur</string>
 </resources>

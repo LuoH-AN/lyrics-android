@@ -39,9 +39,16 @@ internal class HomeLyricsLoader(private val context: Context) {
         album: String,
         durationMs: Long,
         forceNetwork: Boolean,
+        onPartial: (LyricPayload) -> Unit = {},
     ): LyricPayload = runCatching {
         cache.resolve(search.title, search.artist, album, durationMs, forceNetwork) {
-            repository.resolveLyrics(search.title, search.artist, album, durationMs)
+            repository.resolveLyrics(
+                search.title,
+                search.artist,
+                album,
+                durationMs,
+                onPartial = { partial -> onPartial(partial.toPayload()) },
+            )
         }
     }.onFailure { it.rethrowCancellation() }.getOrNull().toPayload()
 

@@ -506,13 +506,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
             withContext(Dispatchers.Main) { if (reqId == lyricRequestId) home.showLoading() }
-            val payload = lyricsLoader.resolve(search, album, durationMs, forceNetwork)
+            var deliveredSignature = ""
+            val payload = lyricsLoader.resolve(search, album, durationMs, forceNetwork, onPartial = { partial ->
+                if (reqId != lyricRequestId || partial.lyrics.isBlank() || partial.signature == deliveredSignature) return@resolve
+                deliveredSignature = partial.signature
+                val partialDoc = parseLyricPayload(partial)
+                mainHandler.post {
+                    if (reqId == lyricRequestId && partial.signature != currentPayloadSignature) {
+                        applyLyricPayload(partial, partialDoc)
+                    }
+                }
+            })
             if (reqId != lyricRequestId) return@launch
             recordMatch(track, artist, album, durationMs, payload)
-            val document = parseLyricPayload(payload)
+            val document = if (payload.signature == deliveredSignature && payload.lyrics.isNotBlank()) null else parseLyricPayload(payload)
             withContext(Dispatchers.Main) {
                 if (reqId != lyricRequestId) return@withContext
-                applyLyricPayload(payload, document)
+                if (document != null && (payload.signature != currentPayloadSignature || payload.lyrics.isBlank())) {
+                    applyLyricPayload(payload, document)
+                }
                 if (refreshOverlay) LyricsOverlayService.instance?.reloadCustomLyrics()
             }
         }

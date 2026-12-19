@@ -81,6 +81,7 @@ internal fun DrawScope.drawStyledPopGlyph(
     animated: Boolean,
     mistOnly: Boolean = false,
     hadPreLitMist: Boolean = false,
+    travelPercent: Int = 24,
 ) {
     val safePhraseAlpha = phraseAlpha.coerceIn(0f, 1f)
     if (safePhraseAlpha <= 0.003f) return
@@ -132,7 +133,8 @@ internal fun DrawScope.drawStyledPopGlyph(
             val enterT = popSmoothstep((elapsed.toFloat() / entranceMs.coerceAtLeast(1L)).coerceIn(0f, 1f))
             val passedT = popSmoothstep(passed)
             val activeEnvelope = enterT * (1f - passedT)
-            val buoyantLiftPx = -(if (isAmbient) 2.5f else 3.5f) * density * activeEnvelope -
+            val travelBoostDp = if (hadPreLitMist) (travelPercent / 100f).coerceIn(0f, 2f) * 4.5f else 0f
+            val buoyantLiftPx = -((if (isAmbient) 2.5f else 3.5f) + travelBoostDp) * density * activeEnvelope -
                 (if (isAmbient) 0.8f else 1.2f) * density * sustain * (1f - passedT)
             // Keep blur radius strictly constant per style & density so HWUI never thrashes glyph mask cache.
             val fixedGlowBlurPx = (if (isAmbient) 10f else 8f) * density
@@ -228,13 +230,15 @@ internal fun DrawScope.drawStyledPopGlyph(
         PopStageStyle.EDITORIAL -> {
             val enterT = popQuinticOut((elapsed.toFloat() / entranceMs.coerceAtLeast(1L)).coerceIn(0f, 1f))
             val passedT = popSmoothstep(passed)
-            val riseOffsetPx = (1f - enterT) * 10f * density
+            val riseScale = (travelPercent / 24f).coerceIn(0f, 3f)
+            val riseOffsetPx = (1f - enterT) * 10f * riseScale * density
             val color = lerp(litColor, foreground, passedT)
             val drawAlpha = (safeWordAlpha * enterT * safePhraseAlpha).coerceIn(0f, 1f)
 
             withTransform({
                 translate(centerX, centerY + riseOffsetPx)
                 scale(scale, scale, pivot = Offset.Zero)
+                if (rotation != 0f) rotate(rotation, pivot = Offset.Zero)
                 translate(-pivotOffsetX, -pivotOffsetY)
             }) {
                 drawText(glyph.layout, color = color, alpha = drawAlpha, shadow = Shadow.None)

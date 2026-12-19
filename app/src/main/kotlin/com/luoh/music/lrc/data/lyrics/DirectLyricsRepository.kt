@@ -100,7 +100,7 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         return query(identity.track, identity.artist)?.takeIf { it.score >= MIN_ACCEPTABLE_SCORE }
     }
 
-    private val executor = Executors.newFixedThreadPool(6) { runnable ->
+    private val executor = Executors.newFixedThreadPool(8) { runnable ->
         Thread(runnable, "direct-lyrics").apply { isDaemon = true }
     }
 
@@ -137,11 +137,12 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         expectedDurationMs: Long,
         onPartial: (Result) -> Unit
     ): Result {
-        val direct = resolveFromProviders(track, artist, expectedDurationMs, album = album)
+        val direct = resolveFromProviders(track, artist, expectedDurationMs, album = album, onPartial = onPartial)
         val current = (listOf(direct) + direct.alternatives).filter { isUsableLyrics(it.lyrics) }
-        // A usable lyric is not proof that all providers found the correct identity.
-        val incomplete = current.size < LYRIC_SOURCES.size || current.any(::needsEnrichment)
-        if (current.isNotEmpty() && !incomplete) return direct
+        val best = current.maxByOrNull(::qualityRank)
+        // Skip the external iTunes identity bridge when we already have a complete, high-confidence lyric.
+        val needsIdentityFallback = best == null || best.score < EXACT_MATCH_SCORE || needsEnrichment(best)
+        if (!needsIdentityFallback) return direct
         if (current.isNotEmpty()) onPartial(direct)
 
         val identity = try {
@@ -181,8 +182,14 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         )
     }
 
-    private fun resolveFromProviders(track: String, artist: String, expectedDurationMs: Long,
-                                     sources: Set<String> = LYRIC_SOURCES, album: String = ""): Result {
+    private fun resolveFromProviders(
+        track: String,
+        artist: String,
+        expectedDurationMs: Long,
+        sources: Set<String> = LYRIC_SOURCES,
+        album: String = "",
+        onPartial: (Result) -> Unit = {}
+    ): Result {
         val available = ConcurrentHashMap<String, Result>()
         val remember: (Result) -> Unit = { result ->
             if (result.score >= MIN_ACCEPTABLE_SCORE && isUsableLyrics(result.lyrics)) {
@@ -203,6 +210,8 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         val candidates = mutableListOf<Result>()
         val outcomes = mutableMapOf<String, SourceOutcome>()
         var firstCandidateAt = 0L
+        var completeCandidateAt = 0L
+        var bestSoFar: Result? = null
 
         try {
             queries.forEach { (source, query) ->
@@ -219,19 +228,36 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
             }
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LYRICS_DEADLINE_MS)
             while (outcomes.size < futures.size) {
-                val candidateDeadline = if (firstCandidateAt == 0L) {
-                    deadline
-                } else {
-                    minOf(deadline, firstCandidateAt + TimeUnit.MILLISECONDS.toNanos(SOURCE_GRACE_MS))
+                val candidateDeadline = when {
+                    completeCandidateAt != 0L -> minOf(
+                        deadline,
+                        completeCandidateAt + TimeUnit.MILLISECONDS.toNanos(COMPLETE_MATCH_GRACE_MS)
+                    )
+                    firstCandidateAt != 0L -> minOf(
+                        deadline,
+                        firstCandidateAt + TimeUnit.MILLISECONDS.toNanos(SOURCE_GRACE_MS)
+                    )
+                    else -> deadline
                 }
                 val remaining = candidateDeadline - System.nanoTime()
                 if (remaining <= 0L) break
                 val future = completion.poll(remaining, TimeUnit.NANOSECONDS) ?: break
                 val attempt = future.awaitResult()
                 outcomes[attempt.outcome.source] = attempt.outcome
-                attempt.candidate?.let {
-                    candidates += it
-                    if (firstCandidateAt == 0L) firstCandidateAt = System.nanoTime()
+                attempt.candidate?.let { candidate ->
+                    candidates += candidate
+                    val now = System.nanoTime()
+                    if (firstCandidateAt == 0L) firstCandidateAt = now
+                    if (bestSoFar == null || qualityRank(candidate) > qualityRank(bestSoFar!!)) {
+                        bestSoFar = candidate
+                        if (candidate.score >= EXACT_MATCH_SCORE && !needsEnrichment(candidate) && completeCandidateAt == 0L) {
+                            completeCandidateAt = now
+                        }
+                        if (outcomes.size < futures.size) {
+                            val rankedSoFar = candidates.sortedByDescending(::qualityRank).distinctBy { it.source }
+                            onPartial(rankedSoFar.first().copy(alternatives = rankedSoFar.drop(1)))
+                        }
+                    }
                 }
             }
         } finally {
@@ -333,8 +359,9 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
             NetEaseLyricsProvider.SOURCE, QqMusicLyricsProvider.SOURCE, LrcLibProvider.SOURCE, KuGouLyricsProvider.SOURCE
         )
         const val LOG_TAG = "DesktopLyrics"
-        const val LYRICS_DEADLINE_MS = 10_000L
-        const val SOURCE_GRACE_MS = 9_000L
-        const val COVER_DEADLINE_MS = 6_000L
+        const val LYRICS_DEADLINE_MS = 6_000L
+        const val SOURCE_GRACE_MS = 1_500L
+        const val COMPLETE_MATCH_GRACE_MS = 650L
+        const val COVER_DEADLINE_MS = 4_500L
     }
 }

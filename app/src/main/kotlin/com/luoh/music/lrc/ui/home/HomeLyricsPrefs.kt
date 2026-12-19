@@ -19,6 +19,8 @@ object HomeLyricsPrefs {
     const val PREFS = "home_lyrics_v1"
     const val KEY_ALIGNMENT = "alignment"
     const val KEY_ALBUM_BACKGROUND = "album_background"
+    const val KEY_ALBUM_BACKGROUND_BLUR = "album_background_blur"
+    const val DEFAULT_ALBUM_BACKGROUND_BLUR = 50
     const val KEY_FONT_SIZE = "font_size"
     const val KEY_TRANSLATION_SIZE = "translation_size"
     const val KEY_FONT_WEIGHT = "font_weight"
@@ -75,6 +77,16 @@ object HomeLyricsPrefs {
     fun saveAlbumBackground(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ALBUM_BACKGROUND, enabled).putInt("background_revision", 1).apply()
+    }
+
+    fun albumBackgroundBlur(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_ALBUM_BACKGROUND_BLUR, DEFAULT_ALBUM_BACKGROUND_BLUR)
+            .coerceIn(0, 100)
+
+    fun saveAlbumBackgroundBlur(context: Context, percent: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_ALBUM_BACKGROUND_BLUR, percent.coerceIn(0, 100)).apply()
     }
 
     fun alignment(context: Context): String {

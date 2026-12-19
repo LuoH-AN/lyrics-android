@@ -80,6 +80,7 @@ internal fun ComposeHomeScreen(
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences(HomeLyricsPrefs.PREFS, Context.MODE_PRIVATE) }
     var backgroundEnabled by remember(context) { mutableStateOf(HomeLyricsPrefs.albumBackground(context)) }
+    var backgroundBlur by remember(context) { mutableIntStateOf(HomeLyricsPrefs.albumBackgroundBlur(context)) }
     var appearance by remember(context) { mutableStateOf(HomeLyricsPrefs.appearance(context)) }
     var popStyle by remember(context) { mutableStateOf(PopLyricsPrefs.style(context)) }
     var displayMode by remember(context) { mutableStateOf(HomeLyricsPrefs.displayMode(context)) }
@@ -104,6 +105,8 @@ internal fun ComposeHomeScreen(
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == HomeLyricsPrefs.KEY_ALBUM_BACKGROUND || key == null)
                 backgroundEnabled = HomeLyricsPrefs.albumBackground(context)
+            if (key == HomeLyricsPrefs.KEY_ALBUM_BACKGROUND_BLUR || key == null)
+                backgroundBlur = HomeLyricsPrefs.albumBackgroundBlur(context)
             popStyle = PopLyricsPrefs.style(context)
             appearance = HomeLyricsPrefs.appearance(context)
             displayMode = HomeLyricsPrefs.displayMode(context)
@@ -135,9 +138,12 @@ internal fun ComposeHomeScreen(
             } finally { touching = false }
         } else Modifier)) {
         // Keep artwork independent of word tracking so detailed covers cannot amplify lyric motion.
-        if (!state.gateVisible && backgroundEnabled) HomeAlbumBackground(state,
+        if (!state.gateVisible && backgroundEnabled) HomeAlbumBackground(
+            state,
             Modifier.fillMaxSize().testTag("home_album_background"),
-            continuousMotion = displayMode != HomeLyricsPrefs.POP)
+            continuousMotion = displayMode != HomeLyricsPrefs.POP,
+            blurPercent = backgroundBlur,
+        )
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             val landscape = maxWidth > maxHeight
             LaunchedEffect(landscape) {

@@ -66,6 +66,7 @@ internal fun HomeAlignmentSettings(
 ) {
     val alignment = remember(revision) { HomeLyricsPrefs.alignment(context) }
     val albumBackground = remember(revision) { HomeLyricsPrefs.albumBackground(context) }
+    val albumBackgroundBlur = remember(revision) { HomeLyricsPrefs.albumBackgroundBlur(context) }
     val appearance = remember(revision) { HomeLyricsPrefs.appearance(context) }
     val displayMode = remember(revision) { HomeLyricsPrefs.displayMode(context) }
     val keepAwake = remember(revision) { HomeLyricsPrefs.immersiveKeepAwake(context) }
@@ -105,23 +106,35 @@ internal fun HomeAlignmentSettings(
 
     SettingsGroup(
         title = context.getString(R.string.display_and_screen),
-        items = listOf(
-            {
+        items = buildList<@Composable () -> Unit> {
+            add {
                 SettingsSwitchItem(
                     title = context.getString(R.string.album_art_background),
                     summary = context.getString(R.string.show_blurred_album_art),
                     icon = Icons.Default.BlurOn,
                     checked = albumBackground,
                 ) { HomeLyricsPrefs.saveAlbumBackground(context, it) }
-            },
-            {
+            }
+            if (albumBackground) {
+                add {
+                    SettingsSliderItem(
+                        title = context.getString(R.string.album_background_blur),
+                        value = albumBackgroundBlur,
+                        range = 0..100,
+                        step = 5,
+                        unit = "%",
+                        icon = Icons.Default.BlurOn,
+                    ) { HomeLyricsPrefs.saveAlbumBackgroundBlur(context, it) }
+                }
+            }
+            add {
                 SettingsSwitchItem(
                     title = context.getString(R.string.keep_screen_on_during_playback),
                     icon = Icons.Default.SettingsBrightness,
                     checked = keepAwake,
                 ) { HomeLyricsPrefs.saveImmersiveKeepAwake(context, it) }
-            },
-        ),
+            }
+        },
     )
 }
 
@@ -348,17 +361,6 @@ private fun PopLyricSettings(
                 )
             }
             if (showAdvanced) {
-                add {
-                    SettingsChoiceItem(
-                        title = context.getString(R.string.text_sizing),
-                        selected = style.sizingMode,
-                        options = listOf(
-                            "focus" to context.getString(R.string.adaptive),
-                            "classic" to context.getString(R.string.fixed),
-                        ),
-                        icon = Icons.Default.FormatSize,
-                    ) { value -> save { it.copy(sizingMode = value) } }
-                }
                 if (style.sizingMode == "focus") {
                     add {
                         SettingsSliderItem(
@@ -380,6 +382,17 @@ private fun PopLyricSettings(
                             icon = Icons.Default.FormatSize,
                         ) { value -> save { it.copy(classicScalePercent = value) } }
                     }
+                }
+                add {
+                    SettingsChoiceItem(
+                        title = context.getString(R.string.text_sizing),
+                        selected = style.sizingMode,
+                        options = listOf(
+                            "classic" to context.getString(R.string.fixed),
+                            "focus" to context.getString(R.string.adaptive),
+                        ),
+                        icon = Icons.Default.FormatSize,
+                    ) { value -> save { it.copy(sizingMode = value) } }
                 }
                 add {
                     SettingsChoiceItem(

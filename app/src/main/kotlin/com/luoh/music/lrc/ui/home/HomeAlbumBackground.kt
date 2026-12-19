@@ -39,12 +39,22 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** A small, preblurred copy also works on Android 8–11, where Compose blur is unavailable. */
-internal fun prepareHomeAlbumBackground(cover: Bitmap?, previous: Bitmap? = null): Bitmap? {
+internal fun prepareHomeAlbumBackground(
+    cover: Bitmap?,
+    previous: Bitmap? = null,
+    blurPercent: Int = HomeLyricsPrefs.DEFAULT_ALBUM_BACKGROUND_BLUR,
+): Bitmap? {
     if (cover == null || cover.isRecycled) return null
+    val clampedBlur = blurPercent.coerceIn(0, 100)
     var thumbnail: Bitmap? = null
     var software: Bitmap? = null
     return try {
-        val ratio = min(1f, 240f / max(cover.width, cover.height))
+        val targetMaxDim = when {
+            clampedBlur == 0 -> 720f
+            clampedBlur <= 20 -> 360f
+            else -> 240f
+        }
+        val ratio = min(1f, targetMaxDim / max(cover.width, cover.height))
         val width = (cover.width * ratio).roundToInt().coerceAtLeast(1)
         val height = (cover.height * ratio).roundToInt().coerceAtLeast(1)
         val scaled = Bitmap.createScaledBitmap(cover, width, height, true)
@@ -54,12 +64,14 @@ internal fun prepareHomeAlbumBackground(cover: Bitmap?, previous: Bitmap? = null
         } else scaled
         val pixels = IntArray(width * height)
         readable.getPixels(pixels, 0, width, 0, 0, width, height)
-        val scratch = IntArray(pixels.size)
-        val radius = (min(width, height) / 28).coerceIn(1, 8)
-        // Three box passes approximate a Gaussian without filtering a full-screen bitmap every frame.
-        repeat(3) {
-            blurAlbumAxis(pixels, scratch, width, height, radius, horizontal = true)
-            blurAlbumAxis(scratch, pixels, width, height, radius, horizontal = false)
+        if (clampedBlur > 0) {
+            val scratch = IntArray(pixels.size)
+            val radius = ((min(width, height) / 14f) * (clampedBlur / 100f)).roundToInt().coerceIn(1, 24)
+            // Three box passes approximate a Gaussian without filtering a full-screen bitmap every frame.
+            repeat(3) {
+                blurAlbumAxis(pixels, scratch, width, height, radius, horizontal = true)
+                blurAlbumAxis(scratch, pixels, width, height, radius, horizontal = false)
+            }
         }
         val result = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
         // MediaSession can resend identical artwork in a different Bitmap on playback updates.
@@ -112,12 +124,17 @@ private fun blurAlbumAxis(source: IntArray, target: IntArray, width: Int, height
 }
 
 @Composable
-internal fun HomeAlbumBackground(state: HomePresentationState, modifier: Modifier = Modifier, continuousMotion: Boolean = true) {
+internal fun HomeAlbumBackground(
+    state: HomePresentationState,
+    modifier: Modifier = Modifier,
+    continuousMotion: Boolean = true,
+    blurPercent: Int = HomeLyricsPrefs.DEFAULT_ALBUM_BACKGROUND_BLUR,
+) {
     val cover = state.snapshot.cover
     val hasCover = cover != null && !cover.isRecycled
-    val background by produceState<Bitmap?>(null, cover) {
+    val background by produceState<Bitmap?>(null, cover, blurPercent) {
         val previous = value
-        value = withContext(Dispatchers.Default) { prepareHomeAlbumBackground(cover, previous) }
+        value = withContext(Dispatchers.Default) { prepareHomeAlbumBackground(cover, previous, blurPercent) }
     }
     val motion = remember { Animatable(0f) }
     val animate = continuousMotion && hasCover && state.presentationActive && state.playing &&

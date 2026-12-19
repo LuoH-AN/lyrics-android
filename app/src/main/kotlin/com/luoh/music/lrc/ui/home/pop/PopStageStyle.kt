@@ -16,12 +16,13 @@ internal object PopStageStyle {
     /** Switch to one of the stage styles with balanced framing and motion defaults. */
     fun applyTo(current: PopLyricsStyle, target: String): PopLyricsStyle {
         val style = normalize(target)
+        val preservedClassicScale = if (current.sizingMode == "classic") current.classicScalePercent else null
         return when (style) {
             CINEMA -> current.copy(
                 preset = "custom",
                 stageStyle = CINEMA,
                 sizingMode = "classic",
-                classicScalePercent = 136,
+                classicScalePercent = preservedClassicScale ?: 136,
                 layout = "centered",
                 entrance = "rise",
                 entranceMs = 460,
@@ -45,7 +46,8 @@ internal object PopStageStyle {
             KINETIC -> current.copy(
                 preset = "custom",
                 stageStyle = KINETIC,
-                sizingMode = "focus",
+                sizingMode = "classic",
+                classicScalePercent = preservedClassicScale ?: 136,
                 layout = "staggered",
                 entrance = "scatter",
                 entranceMs = 360,
@@ -70,7 +72,7 @@ internal object PopStageStyle {
                 preset = "custom",
                 stageStyle = EDITORIAL,
                 sizingMode = "classic",
-                classicScalePercent = 138,
+                classicScalePercent = preservedClassicScale ?: 138,
                 layout = "centered",
                 entrance = "rise",
                 entranceMs = 420,
@@ -95,7 +97,7 @@ internal object PopStageStyle {
                 preset = "custom",
                 stageStyle = AMBIENT,
                 sizingMode = "classic",
-                classicScalePercent = 130,
+                classicScalePercent = preservedClassicScale ?: 132,
                 layout = "centered",
                 entrance = "rise",
                 entranceMs = 620,

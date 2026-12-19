@@ -86,7 +86,7 @@ internal fun ClassicPopLyricCanvas(
             val timeline = page.timeline
             val timing = page.timing
             val animated = timeline.wordTimed && allowMotion
-            val animateRows = animated && !isEditorial && !hasPreLitMist
+            val animateRows = animated && style.rowMotionPercent > 0
 
             withTransform({
                 translate(pose.x, pose.y)
@@ -152,8 +152,7 @@ internal fun ClassicPopLyricCanvas(
                                 PopLyricMotion.pass(now - timing.passStartMs[index], timing.passMs[index])
                             } else if (animated && now >= timing.passStartMs[index]) 1f else 0f
                             val targetScale = 1f + (glyph.dynamics.activeScale - 1f) * wordGain
-                            val shake = if (isEditorial) PopSustainPose()
-                            else PopSustainMotion.sample(if (animated) timing.sustain.getOrNull(index) else null, now)
+                            val shake = PopSustainMotion.sample(if (animated) timing.sustain.getOrNull(index) else null, now)
 
                             val wordAlpha: Float
                             val scale: Float
@@ -162,8 +161,8 @@ internal fun ClassicPopLyricCanvas(
                             val rot: Float
 
                             if (hasPreLitMist) {
-                                // Pre-lit words are already resting at their exact slot and 1.0x scale:
-                                // smoothly lift & expand in place with zero position or scale jump on onset.
+                                // Pre-lit words rest cleanly at their exact slot and 1.0x scale:
+                                // smoothly lift, expand, and tilt in place with zero onset jump.
                                 val activeLift = if (animated && timing.entranceMs[index] > 0L) {
                                     popSmoothstep((elapsed.toFloat() / timing.entranceMs[index]).coerceIn(0f, 1f))
                                 } else 1f
@@ -177,15 +176,28 @@ internal fun ClassicPopLyricCanvas(
                                 } else 1f
                                 cx = glyph.slot.x + shake.xDp * densityPx * wordGain
                                 cy = glyph.slot.y + shake.yDp * densityPx * wordGain
-                                rot = if (animated) shake.degrees * wordGain else 0f
+                                rot = if (animated) {
+                                    (glyph.angle * activeLift * (1f - passedT) + shake.degrees) * wordGain
+                                } else 0f
                             } else if (isEditorial) {
-                                wordAlpha = if (animated) {
-                                    1f - popSmoothstep(passed) * (1f - style.passedOpacityPercent / 100f)
+                                val enterT = if (animated && timing.entranceMs[index] > 0L) {
+                                    popQuinticOut((elapsed.toFloat() / timing.entranceMs[index]).coerceIn(0f, 1f))
                                 } else 1f
-                                scale = 1f
-                                cx = glyph.slot.x
-                                cy = glyph.slot.y
-                                rot = 0f
+                                val passedT = popSmoothstep(passed)
+                                wordAlpha = if (animated) {
+                                    1f - passedT * (1f - style.passedOpacityPercent / 100f)
+                                } else 1f
+                                scale = if (animated) {
+                                    (1f + (targetScale - 1f) * enterT * (1f - passedT))
+                                        .coerceIn(1f, glyph.dynamics.maxScale)
+                                } else 1f
+                                cx = glyph.slot.x + shake.xDp * densityPx * wordGain
+                                cy = glyph.slot.y + shake.yDp * densityPx * wordGain
+                                rot = if (animated) {
+                                    (glyph.angle * (1f - passedT * .65f) +
+                                        style.rotationDegrees * glyph.dynamics.rotation * (1f - enterT) +
+                                        shake.degrees) * wordGain
+                                } else 0f
                             } else {
                                 val entered = if (animated && timing.entranceMs[index] > 0L) {
                                     PopLyricMotion.enter(elapsed, timing.entranceMs[index])
@@ -235,6 +247,7 @@ internal fun ClassicPopLyricCanvas(
                                 density = densityPx,
                                 animated = animated,
                                 hadPreLitMist = hasPreLitMist,
+                                travelPercent = style.travelPercent,
                             )
                         }
                     }
