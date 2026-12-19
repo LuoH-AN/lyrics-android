@@ -172,13 +172,9 @@ class DirectLyricsRepository(fetchBytes: ((String, Map<String, String>) -> ByteA
         val combined = (current + retried + retried.alternatives)
             .filter { isUsableLyrics(it.lyrics) }
             .sortedByDescending(::qualityRank).distinctBy { it.source }
-        val mergedOutcomes = LinkedHashMap<String, SourceOutcome>().apply {
-            direct.sourceOutcomes.forEach { put(it.source, it) }
-            retried.sourceOutcomes.forEach { put(it.source, it) }
-        }.values.toList()
         return (combined.firstOrNull() ?: Result()).copy(
             alternatives = combined.drop(1).map { it.copy(alternatives = emptyList()) },
-            sourceOutcomes = mergedOutcomes
+            sourceOutcomes = direct.sourceOutcomes + retried.sourceOutcomes
         )
     }
 
