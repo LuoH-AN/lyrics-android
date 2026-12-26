@@ -276,7 +276,7 @@
     <string name="lyric_card">歌词卡片</string>
     <string name="lyric_card_create_failed">卡片生成失败，请减少选句后重试</string>
     <string name="lyric_card_preview">歌词分享卡片预览</string>
-    <string name="lyric_card_selection_limit">请选择最多 6 句、共 1200 字以内的歌词</string>
+    <string name="lyric_card_selection_limit">请选择最多 30 句、共 4000 字以内的歌词</string>
     <string name="lyric_card_too_long">歌词过长，请减少选句</string>
     <string name="lyric_excerpt">歌词摘句</string>
     <string name="lyric_share_selection_count">已选 %1$d / %2$d 句 · 按歌曲顺序排列</string>
@@ -504,7 +504,6 @@
     <string name="select_and_share_lyrics">歌词摘句与分享</string>
     <string name="select_at_least_one_line">请选择至少一句歌词</string>
     <string name="select_lines_again">重新选句</string>
-    <string name="select_up_to_6_lines">最多选择 6 句歌词</string>
     <string name="selected_lyrics_copied">已复制所选歌词</string>
     <string name="selected_version">当前选择</string>
     <string name="semi_bold">半粗</string>
@@ -739,4 +738,28 @@
     <string name="cover_shape_rounded">圆角方形</string>
     <string name="cover_shape_square">方形</string>
     <string name="cover_shape_petal">花瓣形</string>
+    <string name="share_customize">调整样式</string>
+    <string name="share_show_preview">查看预览</string>
+    <string name="share_background">背景样式</string>
+    <string name="share_background_album">封面背景</string>
+    <string name="share_background_paper">浅色</string>
+    <string name="share_background_midnight">深色</string>
+    <string name="share_background_gradient">渐变</string>
+    <string name="share_album_cover">专辑封面</string>
+    <string name="share_app_mark">应用图标</string>
+    <string name="share_position_top">顶部</string>
+    <string name="share_position_bottom">底部</string>
+    <string name="share_position_hidden">隐藏</string>
+    <string name="share_text_size">歌词字号</string>
+    <string name="share_size_small">小</string>
+    <string name="share_size_medium">中</string>
+    <string name="share_size_large">大</string>
+    <string name="share_alignment">歌词对齐</string>
+    <string name="share_align_left">居左</string>
+    <string name="share_align_center">居中</string>
+    <string name="share_align_right">居右</string>
+    <string name="share_song_info">显示歌名和歌手</string>
+    <string name="share_serif_font">衬线字体</string>
+    <string name="lyric_share_max_lines">最多选择 %1$d 句歌词</string>
+    <string name="share_clear_selection">清空</string>
 </resources>

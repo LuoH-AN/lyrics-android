@@ -276,7 +276,7 @@
     <string name="lyric_card">Lyric card</string>
     <string name="lyric_card_create_failed">Could not create the card. Select fewer lines and try again.</string>
     <string name="lyric_card_preview">Lyric card preview</string>
-    <string name="lyric_card_selection_limit">Select up to 6 lines and 1,200 characters</string>
+    <string name="lyric_card_selection_limit">Select up to 30 lines and 4,000 characters</string>
     <string name="lyric_card_too_long">The lyrics are too long. Select fewer lines.</string>
     <string name="lyric_excerpt">Lyric excerpt</string>
     <string name="lyric_share_selection_count">Selected %1$d of %2$d lines · In song order</string>
@@ -320,7 +320,7 @@
     <string name="match_motion_direction">Match motion direction</string>
     <string name="maximum_translation_lines">Maximum translation lines</string>
     <string name="medium">Medium</string>
-    <string name="midnight">Midnight</string>
+    <string name="midnight">Dark</string>
     <string name="model_name">Model name</string>
     <string name="monochrome">Monochrome</string>
     <string name="more">More</string>
@@ -504,7 +504,6 @@
     <string name="select_and_share_lyrics">Select and share lyrics</string>
     <string name="select_at_least_one_line">Select at least one line</string>
     <string name="select_lines_again">Select lines again</string>
-    <string name="select_up_to_6_lines">Select up to 6 lines</string>
     <string name="selected_lyrics_copied">Selected lyrics copied</string>
     <string name="selected_version">Selected version</string>
     <string name="semi_bold">Semi-bold</string>
@@ -739,4 +738,28 @@
     <string name="cover_shape_rounded">Rounded square</string>
     <string name="cover_shape_square">Square</string>
     <string name="cover_shape_petal">Petal</string>
+    <string name="share_customize">Customize style</string>
+    <string name="share_show_preview">Show preview</string>
+    <string name="share_background">Background</string>
+    <string name="share_background_album">Album background</string>
+    <string name="share_background_paper">Light</string>
+    <string name="share_background_midnight">Dark</string>
+    <string name="share_background_gradient">Gradient</string>
+    <string name="share_album_cover">Album cover</string>
+    <string name="share_app_mark">App icon</string>
+    <string name="share_position_top">Top</string>
+    <string name="share_position_bottom">Bottom</string>
+    <string name="share_position_hidden">Hide</string>
+    <string name="share_text_size">Lyric text size</string>
+    <string name="share_size_small">Small</string>
+    <string name="share_size_medium">Medium</string>
+    <string name="share_size_large">Large</string>
+    <string name="share_alignment">Lyric alignment</string>
+    <string name="share_align_left">Left</string>
+    <string name="share_align_center">Center</string>
+    <string name="share_align_right">Right</string>
+    <string name="share_song_info">Show song and artist</string>
+    <string name="share_serif_font">Serif font</string>
+    <string name="lyric_share_max_lines">Select up to %1$d lines</string>
+    <string name="share_clear_selection">Clear</string>
 </resources>

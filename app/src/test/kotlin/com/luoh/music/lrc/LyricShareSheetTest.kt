@@ -62,7 +62,7 @@ class LyricShareSheetTest {
         }
         compose.onNodeWithTag("lyric_share_lines").performScrollToNode(hasText("first"))
         compose.onNodeWithText("first").performClick()
-        compose.onNodeWithText("已选 2 / 6 句 · 按歌曲顺序排列").assertIsDisplayed()
+        compose.onNodeWithText("已选 2 / 30 句 · 按歌曲顺序排列").assertIsDisplayed()
         compose.onNodeWithText("复制歌词").performClick()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

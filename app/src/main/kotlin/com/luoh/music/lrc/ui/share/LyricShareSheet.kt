@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -65,7 +66,11 @@ internal fun LyricShareSheet(draft: LyricShareDraft, onDismiss: () -> Unit) {
     var selected by remember(draft) { mutableStateOf(setOf(draft.initialIndex.coerceIn(draft.lines.indices))) }
     var translated by remember(draft) { mutableStateOf(draft.lines.any { it.translation.isNotBlank() }) }
     var preview by remember { mutableStateOf(false) }
+    var customize by remember { mutableStateOf(false) }
+    var options by remember(context) { mutableStateOf(LyricShareOptions.load(context)) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var rendering by remember { mutableStateOf(false) }
+    var renderError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pendingSave by remember { mutableStateOf<Bitmap?>(null) }
     var message by remember { mutableStateOf("") }
@@ -90,13 +95,18 @@ internal fun LyricShareSheet(draft: LyricShareDraft, onDismiss: () -> Unit) {
     }
 
     LaunchedEffect(draft) { sheet.value = SmoothBottomSheetValue.Expanded }
-    LaunchedEffect(preview, lines, translated) {
+    LaunchedEffect(options) { withContext(Dispatchers.IO) { options.save(context) } }
+    LaunchedEffect(preview, lines, translated, options) {
         bitmap = null
+        renderError = null
         if (!preview || !fits) return@LaunchedEffect
+        rendering = true
         try {
-            bitmap = withContext(Dispatchers.Default) { LyricShareCard.render(context, draft, lines, translated) }
+            bitmap = withContext(Dispatchers.Default) { LyricShareCard.render(context, draft, lines, translated, options) }
         } catch (error: CancellationException) { throw error }
-        catch (_: Exception) { message = context.getString(R.string.lyric_card_create_failed) }
+        catch (error: IllegalArgumentException) { renderError = error.message ?: context.getString(R.string.lyric_card_create_failed) }
+        catch (_: Exception) { renderError = context.getString(R.string.lyric_card_create_failed) }
+        finally { rendering = false }
     }
 
     fun copyExcerpt() {
@@ -122,17 +132,31 @@ internal fun LyricShareSheet(draft: LyricShareDraft, onDismiss: () -> Unit) {
             if (preview) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(enabled = !working, onClick = { preview = false; message = "" }) { Text(context.getString(R.string.select_lines_again)) }
+                    TextButton(enabled = !working, onClick = {
+                        customize = !customize
+                        scope.launch { previewScroll.scrollTo(0) }
+                    }) {
+                        Text(context.getString(if (customize) R.string.share_show_preview else R.string.share_customize))
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val rendered = bitmap
-                    if (rendered != null) Column(Modifier.fillMaxSize().verticalScroll(previewScroll)) {
-                        Image(rendered.asImageBitmap(), context.getString(R.string.lyric_card_preview),
+                    Column(Modifier.fillMaxSize().verticalScroll(previewScroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (customize) ShareStyleControls(options, draft.cover != null, !working) { options = it }
+                        if (rendered != null) Image(rendered.asImageBitmap(), context.getString(R.string.lyric_card_preview),
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).testTag("lyric_share_preview"))
-                    } else if (fits) CircularProgressIndicator()
+                        else if (rendering) Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        renderError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                    }
                 }
             } else {
-                Text(context.getString(R.string.lyric_share_selection_count, selected.size, LyricShareCard.MAX_LINES),
-                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(context.getString(R.string.lyric_share_selection_count, selected.size, LyricShareCard.MAX_LINES),
+                        style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+                    TextButton(enabled = selected.isNotEmpty() && !working, onClick = { selected = emptySet(); message = "" }) {
+                        Text(context.getString(R.string.share_clear_selection))
+                    }
+                }
                 LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().testTag("lyric_share_lines"),
                     contentPadding = PaddingValues(vertical = 8.dp)) {
                     itemsIndexed(draft.lines) { index, line ->
@@ -140,7 +164,7 @@ internal fun LyricShareSheet(draft: LyricShareDraft, onDismiss: () -> Unit) {
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).toggleable(
                             value = checked, role = Role.Checkbox, enabled = !working,
                             onValueChange = { value ->
-                                if (value && selected.size >= LyricShareCard.MAX_LINES) message = context.getString(R.string.select_up_to_6_lines)
+                                if (value && selected.size >= LyricShareCard.MAX_LINES) message = context.getString(R.string.lyric_share_max_lines, LyricShareCard.MAX_LINES)
                                 else { selected = if (value) selected + index else selected - index; message = "" }
                             }).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = checked, onCheckedChange = null)
@@ -186,7 +210,7 @@ internal fun LyricShareSheet(draft: LyricShareDraft, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ShareOption(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ShareOption(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

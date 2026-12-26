@@ -42,8 +42,8 @@ class LyricShareCardTest {
         assertEquals("first\n一\n\nsecond\n二", LyricShareCard.excerpt(
             LyricShareCard.selectedLines(draft, linkedSetOf(1, 0)), true))
         assertFalse(LyricShareCard.fits(emptyList(), false))
-        assertFalse(LyricShareCard.fits(List(7) { LyricLine(0, "line") }, false))
-        assertFalse(LyricShareCard.fits(listOf(LyricLine(0, "长".repeat(1201))), false))
+        assertTrue(LyricShareCard.fits(List(7) { LyricLine(0, "line") }, false))
+        assertFalse(LyricShareCard.fits(listOf(LyricLine(0, "长".repeat(4001))), false))
     }
 
     @Test fun renderedCardsWrapLongLyricsAndTheSharedUriDecodesToTheSamePng() {

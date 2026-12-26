@@ -34,8 +34,8 @@ internal data class LyricShareDraft(
 )
 
 internal object LyricShareCard {
-    const val MAX_LINES = 6
-    const val MAX_CHARACTERS = 1200
+    const val MAX_LINES = 30
+    const val MAX_CHARACTERS = 4000
 
     fun selectedLines(draft: LyricShareDraft, indices: Set<Int>) = draft.lines.filterIndexed { index, _ -> index in indices }
 
@@ -62,61 +62,97 @@ internal object LyricShareCard {
     }
 
     /** The same bitmap drives preview, PNG saving and sharing; lyrics are never ellipsized. */
-    fun render(context: Context, draft: LyricShareDraft, lines: List<LyricLine>, translated: Boolean): Bitmap {
+    fun render(context: Context, draft: LyricShareDraft, lines: List<LyricLine>, translated: Boolean,
+               options: LyricShareOptions = LyricShareOptions()): Bitmap {
         require(fits(lines, translated)) { context.getString(R.string.lyric_card_selection_limit) }
         val width = 900
         val margin = 72
         val textWidth = width - margin * 2
-        val foreground = Color.WHITE
-        val secondary = Color.rgb(229, 229, 229)
-        fun layout(text: String, size: Float, color: Int, centered: Boolean = false,
+        val light = options.background == ShareBackground.Paper
+        val foreground = if (light) Color.rgb(43, 39, 34) else Color.WHITE
+        val secondary = if (light) Color.rgb(105, 96, 84) else Color.rgb(229, 229, 229)
+        val cover = draft.cover?.takeIf { !it.isRecycled }
+        val coverSize = 140
+        val iconSize = 70
+        val topCover = cover != null && options.cover == SharePlacement.Top
+        val bottomCover = cover != null && options.cover == SharePlacement.Bottom
+        val topMark = options.mark == SharePlacement.Top
+        val bottomMark = options.mark == SharePlacement.Bottom
+        val headerWidth = textWidth - (if (topCover) coverSize + 30 else 0) - (if (topMark) iconSize + 30 else 0)
+        val alignment = when (options.alignment) {
+            ShareAlignment.Left -> Layout.Alignment.ALIGN_NORMAL
+            ShareAlignment.Center -> Layout.Alignment.ALIGN_CENTER
+            ShareAlignment.Right -> Layout.Alignment.ALIGN_OPPOSITE
+        }
+        fun layout(text: String, size: Float, color: Int, body: Boolean = false,
                    serif: Boolean = false, maxLines: Int = Int.MAX_VALUE): StaticLayout {
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = size
                 this.color = color
                 typeface = Typeface.create(if (serif) "serif" else "sans-serif", Typeface.NORMAL)
             }
-            return StaticLayout.Builder.obtain(text, 0, text.length, paint, textWidth)
-                .setAlignment(if (centered) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
+            return StaticLayout.Builder.obtain(text, 0, text.length, paint, if (body) textWidth else headerWidth)
+                .setAlignment(if (body) alignment else Layout.Alignment.ALIGN_NORMAL)
                 .setIncludePad(false).setLineSpacing(8f, 1.25f).setMaxLines(maxLines)
                 .apply { if (maxLines != Int.MAX_VALUE) setEllipsize(TextUtils.TruncateAt.END) }.build()
         }
-        val title = layout(draft.title, 43f, foreground, maxLines = 2)
-        val artist = draft.artist.takeIf { it.isNotBlank() }?.let { layout(it, 25f, secondary, maxLines = 2) }
-        val bodies = lines.map { line -> buildList {
-            add(layout(line.text, 49f, foreground, centered = true, serif = true))
-            if (translated && line.translation.isNotBlank()) add(layout(line.translation, 29f, secondary, centered = true))
+        val title = if (options.showSong) layout(draft.title, 43f, foreground, maxLines = 2) else null
+        val artist = draft.artist.takeIf { options.showSong && it.isNotBlank() }?.let { layout(it, 25f, secondary, maxLines = 2) }
+        val headerBottom = margin + maxOf((title?.height ?: 0) + (artist?.let { 18 + it.height } ?: 0),
+            if (topCover) coverSize else 0, if (topMark) iconSize else 0)
+        val footerHeight = margin + maxOf(if (bottomCover) coverSize else 0, if (bottomMark) iconSize else 0)
+        val clearance = maxOf(headerBottom + 100, footerHeight + 100)
+        // Long selections grow the card, then gently reduce text size if needed. Never truncate lyrics.
+        fun buildBodies(scale: Float) = lines.map { line -> buildList {
+            add(layout(line.text, 49f * options.textSize.scale * scale, foreground, body = true, serif = options.serif))
+            if (translated && line.translation.isNotBlank()) add(layout(line.translation,
+                29f * options.textSize.scale * scale, secondary, body = true))
         } }
-        val cover = draft.cover?.takeIf { !it.isRecycled }
-        val headerBottom = margin + title.height + (artist?.let { 18 + it.height } ?: 0)
-        val bodyHeight = bodies.sumOf { group -> group.sumOf { it.height } + (group.size - 1) * 12 } + (bodies.size - 1) * 40
-        // Keep the lyric block vertically centered while reserving space for both header and icon.
-        val iconSize = 70
-        val clearance = maxOf(headerBottom + 100, margin + iconSize + 100)
+        fun measureBody(bodies: List<List<StaticLayout>>) = bodies.sumOf { group ->
+            group.sumOf { it.height } + (group.size - 1) * 12
+        } + (bodies.size - 1) * 40
+        var bodies = buildBodies(1f)
+        var bodyHeight = measureBody(bodies)
+        for (scale in listOf(.9f, .8f, .7f, .6f)) {
+            if (bodyHeight + clearance * 2 <= 6400) break
+            bodies = buildBodies(scale)
+            bodyHeight = measureBody(bodies)
+        }
         val height = maxOf(1200, bodyHeight + clearance * 2)
         require(height <= 6400) { context.getString(R.string.lyric_card_too_long) }
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.rgb(39, 39, 39))
-        if (cover != null) {
+        canvas.drawColor(when (options.background) {
+            ShareBackground.Paper -> Color.rgb(247, 242, 232)
+            ShareBackground.Midnight -> Color.rgb(18, 24, 38)
+            ShareBackground.Gradient -> Color.rgb(64, 43, 103)
+            ShareBackground.Album -> Color.rgb(39, 39, 39)
+        })
+        if (options.background == ShareBackground.Album && cover != null) {
             val background = blurredCover(cover, width, height)
             try {
                 canvas.drawBitmap(background, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
             } finally { background.recycle() }
         }
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply {
-            shader = LinearGradient(0f, 0f, 0f, height.toFloat(),
-                intArrayOf(Color.argb(119, 0, 0, 0), Color.argb(99, 0, 0, 0), Color.argb(99, 0, 0, 0)),
-                floatArrayOf(0f, minOf(280f / height, 1f), 1f), Shader.TileMode.CLAMP)
-        })
-        fun draw(text: StaticLayout, y: Float) {
+        if (options.background == ShareBackground.Album || options.background == ShareBackground.Gradient) {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply {
+                shader = if (options.background == ShareBackground.Gradient) LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
+                    intArrayOf(Color.rgb(77, 52, 112), Color.rgb(38, 65, 95), Color.rgb(21, 44, 54)),
+                    null, Shader.TileMode.CLAMP)
+                else LinearGradient(0f, 0f, 0f, height.toFloat(),
+                    intArrayOf(Color.argb(119, 0, 0, 0), Color.argb(99, 0, 0, 0), Color.argb(99, 0, 0, 0)),
+                    floatArrayOf(0f, minOf(280f / height, 1f), 1f), Shader.TileMode.CLAMP)
+            })
+        }
+        fun draw(text: StaticLayout, y: Float, x: Int = margin) {
             canvas.save()
-            canvas.translate(margin.toFloat(), y)
+            canvas.translate(x.toFloat(), y)
             text.draw(canvas)
             canvas.restore()
         }
-        draw(title, margin.toFloat())
-        if (artist != null) draw(artist, (margin + title.height + 18).toFloat())
+        val headerX = margin + if (topCover) coverSize + 30 else 0
+        if (title != null) draw(title, margin.toFloat(), headerX)
+        if (artist != null) draw(artist, (margin + (title?.height ?: 0) + 18).toFloat(), headerX)
         var y = (height - bodyHeight) / 2f
         bodies.forEachIndexed { index, group ->
             group.forEachIndexed { part, text ->
@@ -125,9 +161,26 @@ internal object LyricShareCard {
             }
             if (index < bodies.lastIndex) y += 40
         }
-        requireNotNull(ContextCompat.getDrawable(context, R.drawable.ic_app_mark)).mutate().apply {
-            setBounds(width - margin - iconSize, height - margin - iconSize, width - margin, height - margin)
-            this.draw(canvas)
+        if (cover != null && options.cover != SharePlacement.Hidden) {
+            val side = minOf(cover.width, cover.height)
+            val left = (cover.width - side) / 2
+            val top = (cover.height - side) / 2
+            val coverY = if (topCover) margin else height - margin - coverSize
+            canvas.save()
+            canvas.clipPath(android.graphics.Path().apply {
+                addRoundRect(margin.toFloat(), coverY.toFloat(), (margin + coverSize).toFloat(), (coverY + coverSize).toFloat(),
+                    24f, 24f, android.graphics.Path.Direction.CW)
+            })
+            canvas.drawBitmap(cover, Rect(left, top, left + side, top + side),
+                Rect(margin, coverY, margin + coverSize, coverY + coverSize), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restore()
+        }
+        if (options.mark != SharePlacement.Hidden) {
+            val iconY = if (topMark) margin else height - margin - iconSize
+            requireNotNull(ContextCompat.getDrawable(context, R.drawable.ic_app_mark)).mutate().apply {
+                setBounds(width - margin - iconSize, iconY, width - margin, iconY + iconSize)
+                this.draw(canvas)
+            }
         }
         return bitmap
     }
