@@ -16,7 +16,8 @@ internal class HomeLyricScrollFollower {
     fun advance(error: Float, elapsedSeconds: Float, durationMs: Int, lineIntervalMs: Long): Float {
         val duration = minOf(durationMs.toLong(), (lineIntervalMs * .85).toLong()).coerceIn(180L, 1500L)
         val omega = 6f / (duration / 1000f)
-        val dt = elapsedSeconds.coerceIn(.001f, .05f)
+        // The closed-form spring remains stable after a missed frame; keep real elapsed time.
+        val dt = elapsedSeconds.coerceIn(.001f, .25f)
         val decay = exp(-omega * dt)
         val tangent = velocity - omega * error
         val move = error + (-error + tangent * dt) * decay

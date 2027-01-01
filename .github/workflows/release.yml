@@ -11,9 +11,9 @@ on:
         type: boolean
         default: false
       full_optimization:
-        description: "Run full R8 optimization instead of the fast release build (slower)"
+        description: "Run full R8 optimization for the release APK"
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -90,10 +90,10 @@ jobs:
           Path('keystore.properties').write_text(''.join(f'{key}={escape(value)}\n' for key, value in values.items()))
           PY
 
-      - name: Build signed release APK (fast by default)
+      - name: Build signed release APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -PfastRelease=${{ github.event_name != 'workflow_dispatch' || inputs.full_optimization != true }} --stacktrace
+          ./gradlew assembleRelease -PfastRelease=${{ github.event_name == 'workflow_dispatch' && inputs.full_optimization != true }} --stacktrace
 
       - name: Run optional Android checks
         if: github.event_name == 'workflow_dispatch' && inputs.full_checks

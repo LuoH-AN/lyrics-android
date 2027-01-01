@@ -84,8 +84,14 @@ internal fun scrollingLyricCues(line: LyricLine, nextLineMs: Long?): List<Scroll
 }
 
 /** Each character finishes its rise independently of how quickly it was sung. */
-internal fun scrollingLyricLift(elapsedMs: Long, durationMs: Int): Float =
-    FastOutSlowInEasing.transform((elapsedMs.toFloat() / durationMs).coerceIn(0f, 1f))
+private val scrollingLiftCurve = FloatArray(513) { FastOutSlowInEasing.transform(it / 512f) }
+
+internal fun scrollingLyricLift(elapsedMs: Long, durationMs: Int): Float {
+    val sample = (elapsedMs.toFloat() / durationMs).coerceIn(0f, 1f) * 512f
+    val index = sample.toInt()
+    val first = scrollingLiftCurve[index]
+    return first + (scrollingLiftCurve[minOf(index + 1, 512)] - first) * (sample - index)
+}
 
 internal fun scrollingLyricGlow(cue: ScrollingLyricCue, positionMs: Long): Float {
     val duration = cue.endMs - cue.startMs
@@ -155,15 +161,18 @@ internal fun KaraokeLyricText(
                 )
                 FloatingGlyph(cue, path, glowText, origin)
             }
-            val highlight = Path()
+            val highlight = SungLyricPath(result, text.length)
             val changed = Path()
             val settled = Path()
+            val changedGlyphs = BooleanArray(glyphs.size)
+            val settledGlyphs = BooleanArray(glyphs.size)
             val rises = FloatArray(glyphs.size)
             val brightness = FloatArray(glyphs.size)
             val lift = (characterMotion?.liftDp ?: 0).dp.toPx()
             val glow = (characterMotion?.glowPercent ?: 0) / 100f
             val riseMs = characterMotion?.durationMs ?: 1
             val glowRadius = (appearance.fontSize.sp.toPx() * .23f).coerceAtLeast(1f)
+            val shadows = arrayOfNulls<Shadow>(65)
             onDrawWithContent {
                 val now = if (active) position.value else 0L
                 if (glyphs.isEmpty()) {
@@ -174,32 +183,48 @@ internal fun KaraokeLyricText(
                         else -> 0f
                     }
                     if (sung > 0f) {
-                        highlight.rewind()
-                        highlight.addSungCharacters(result, text.length, sung)
-                        clipPath(highlight) { drawText(result, color = color) }
+                        clipPath(highlight.update(sung)) { drawText(result, color = color) }
                     }
                     return@onDrawWithContent
                 }
 
-                changed.rewind()
-                settled.rewind()
+                var changedDirty = false
+                var settledDirty = false
                 glyphs.forEachIndexed { index, glyph ->
                     val elapsed = now - glyph.cue.startMs
                     val rise = if (lift > 0f) scrollingLyricLift(elapsed, riseMs) else 0f
                     val progress = glyph.cue.progress(now)
                     rises[index] = rise
                     brightness[index] = progress
-                    if (progress > 0f || rise > 0f) {
-                        changed.addPath(glyph.path)
-                        if (progress >= 1f && (rise >= 1f || lift == 0f)) settled.addPath(glyph.path)
+                    val hasChanged = progress > 0f || rise > 0f
+                    val hasSettled = hasChanged && progress >= 1f && (rise >= 1f || lift == 0f)
+                    if (changedGlyphs[index] != hasChanged) {
+                        changedGlyphs[index] = hasChanged
+                        changedDirty = true
+                    }
+                    if (settledGlyphs[index] != hasSettled) {
+                        settledGlyphs[index] = hasSettled
+                        settledDirty = true
                     }
                     val glowText = glyph.glowText
                     if (glowText != null) {
                         val strength = scrollingLyricGlow(glyph.cue, now) * glow
-                        if (strength > .01f) drawText(glowText, color = Color.Transparent,
-                            topLeft = glyph.glowOrigin - Offset(0f, rise * lift),
-                            shadow = Shadow(color.copy(alpha = strength), Offset.Zero, glowRadius))
+                        if (strength > .01f) {
+                            val level = (strength * 64f + .5f).toInt().coerceIn(1, 64)
+                            val shadow = shadows[level] ?: Shadow(color.copy(alpha = level / 64f), Offset.Zero, glowRadius)
+                                .also { shadows[level] = it }
+                            drawText(glowText, color = Color.Transparent,
+                                topLeft = glyph.glowOrigin - Offset(0f, rise * lift), shadow = shadow)
+                        }
                     }
+                }
+                if (changedDirty) {
+                    changed.rewind()
+                    glyphs.forEachIndexed { index, glyph -> if (changedGlyphs[index]) changed.addPath(glyph.path) }
+                }
+                if (settledDirty) {
+                    settled.rewind()
+                    glyphs.forEachIndexed { index, glyph -> if (settledGlyphs[index]) settled.addPath(glyph.path) }
                 }
                 if (changed.isEmpty) drawContent()
                 else clipPath(changed, clipOp = ClipOp.Difference) { this@onDrawWithContent.drawContent() }
@@ -220,14 +245,34 @@ internal fun KaraokeLyricText(
     )
 }
 
-private fun Path.addSungCharacters(result: TextLayoutResult, length: Int, sung: Float) {
-    val complete = sung.toInt().coerceIn(0, length)
-    if (complete > 0) addPath(result.getPathForRange(0, complete))
-    val fraction = sung - complete
-    if (complete < length && fraction > 0f) {
-        val bounds = result.getBoundingBox(complete)
-        val rtl = result.getBidiRunDirection(complete) == ResolvedTextDirection.Rtl
-        addRect(if (rtl) Rect(bounds.right - bounds.width * fraction, bounds.top, bounds.right, bounds.bottom)
-            else Rect(bounds.left, bounds.top, bounds.left + bounds.width * fraction, bounds.bottom))
+/** Paragraph geometry changes at character boundaries, independent of the playback frame rate. */
+private class SungLyricPath(private val result: TextLayoutResult, private val length: Int) {
+    private val path = Path()
+    private var prefix = Path()
+    private var lastComplete = -1
+    private var lastSung = Float.NaN
+    private var bounds = Rect.Zero
+    private var rtl = false
+
+    fun update(sung: Float): Path {
+        if (sung == lastSung) return path
+        lastSung = sung
+        val complete = sung.toInt().coerceIn(0, length)
+        if (complete != lastComplete) {
+            lastComplete = complete
+            prefix = if (complete > 0) result.getPathForRange(0, complete) else Path()
+            if (complete < length) {
+                bounds = result.getBoundingBox(complete)
+                rtl = result.getBidiRunDirection(complete) == ResolvedTextDirection.Rtl
+            }
+        }
+        path.rewind()
+        path.addPath(prefix)
+        val fraction = sung - complete
+        if (complete < length && fraction > 0f) {
+            path.addRect(if (rtl) Rect(bounds.right - bounds.width * fraction, bounds.top, bounds.right, bounds.bottom)
+                else Rect(bounds.left, bounds.top, bounds.left + bounds.width * fraction, bounds.bottom))
+        }
+        return path
     }
 }

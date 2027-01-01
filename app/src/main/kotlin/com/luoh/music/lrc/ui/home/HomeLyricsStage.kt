@@ -1,5 +1,6 @@
 package com.luoh.music.lrc.ui.home
 
+import android.os.Build
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -45,9 +46,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +78,7 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
@@ -128,14 +132,23 @@ private fun HomeScrollingLyricsStage(state: HomePresentationState, modifier: Mod
     val scrollVelocity = remember { mutableFloatStateOf(0f) }
     val motion = state.lyricMotionStyle
     val policy = LocalAgoraMotionPolicy.current
+    val interludes = remember(document, state.clock.durationMs) {
+        List(document.lines.size + 1) { index ->
+            val start = document.lines.getOrNull(index - 1)?.let(LyricTiming::lineEnd) ?: 0L
+            val end = document.lines.getOrNull(index)?.startMs ?: state.clock.durationMs
+            val minimum = if (index == 0) 4000L else 4500L
+            if (document.timed && end - start > minimum)
+                LyricInterlude(index - 1, start, end) else null
+        }
+    }
 
-    LaunchedEffect(document, state.presentationActive, state.playing, state.playbackRevision, state.displayOffsetMs) {
+    LaunchedEffect(document, interludes, state.presentationActive, state.playing, state.playbackRevision, state.displayOffsetMs) {
         fun update() {
             val now = state.clock.positionMs() + state.displayOffsetMs
             position.longValue = now
             val next = homeActiveLine(document, now, state.clock.durationMs)
             if (next != focused) focused = next
-            interlude = LyricInterlude.at(document, now, state.clock.durationMs)
+            interlude = interludes.getOrNull(next + 1)?.takeIf { now >= it.startMs && now < it.endMs }
         }
         update()
         // Only glyph drawing and the progress indicator read position each frame.
@@ -192,7 +205,8 @@ private fun HomeScrollingLyricsStage(state: HomePresentationState, modifier: Mod
                                 break
                             }
                             if (follower.settled(error)) {
-                                scrollVelocity.floatValue = follower.velocity
+                                follower.reset()
+                                scrollVelocity.floatValue = 0f
                                 restingTarget = current to gap
                                 break
                             }
@@ -200,7 +214,14 @@ private fun HomeScrollingLyricsStage(state: HomePresentationState, modifier: Mod
                                 ?.takeIf { it > 0L } ?: motion.scrollDurationMs.toLong()
                             val move = follower.advance(error, elapsed, motion.scrollDurationMs, interval)
                             val consumed = scrollBy(move)
-                            if (abs(consumed - move) > .5f) follower.reset()
+                            if (abs(consumed - move) > .5f) {
+                                follower.reset()
+                                if (abs(consumed) < .001f) {
+                                    scrollVelocity.floatValue = 0f
+                                    restingTarget = current to gap
+                                    break
+                                }
+                            }
                             scrollVelocity.floatValue = follower.velocity
                         }
                     }
@@ -245,6 +266,22 @@ private fun HomeScrollingLyricsStage(state: HomePresentationState, modifier: Mod
                 }
             }
         }
+    }
+}
+
+/** Reuse the native effect between frames, including frames that only change scroll velocity. */
+private class HomeLyricBlurCache {
+    private var radius = -1f
+    private var cached: RenderEffect? = null
+
+    fun effect(pixels: Float): RenderEffect? {
+        if (Build.VERSION.SDK_INT < 31) return null
+        val next = (pixels * 8f).roundToInt() / 8f
+        if (next != radius) {
+            radius = next
+            cached = if (next > 0f) BlurEffect(next, next, TileMode.Decal) else null
+        }
+        return cached
     }
 }
 
@@ -318,27 +355,30 @@ private fun HomeLyricRow(
     val duration = if (allowMotion && motion.easedScroll) motion.scrollDurationMs else 0
     val delayMs = if (allowMotion && motion.stagger) min(distance, 4) * motion.staggerDelayMs else 0
     val resting = when (distance) { 0 -> 1f; 1 -> .95f; 2 -> .92f; else -> .9f }
-    val scale by animateFloatAsState(if (motion.scale) 1f - (1f - resting) * motion.scalePercent / 100f else 1f,
+    val scale = animateFloatAsState(if (motion.scale) 1f - (1f - resting) * motion.scalePercent / 100f else 1f,
         tween(duration, delayMillis = delayMs, easing = FastOutSlowInEasing), label = "lyricScale$index")
-    val alpha by animateFloatAsState(when (distance) { 0 -> 1f; 1 -> .78f; 2 -> .62f; 3 -> .48f; else -> .36f },
+    val alpha = animateFloatAsState(when (distance) { 0 -> 1f; 1 -> .78f; 2 -> .62f; 3 -> .48f; else -> .36f },
         tween(if (allowMotion) 300 else 0, delayMillis = delayMs), label = "lyricAlpha$index")
-    val depth by animateFloatAsState(if (motion.depthBlur) (distance - 1).coerceIn(0, 3) * motion.blurPercent / 100f else 0f,
+    val depth = animateFloatAsState(if (motion.depthBlur) (distance - 1).coerceIn(0, 3) * motion.blurPercent / 100f else 0f,
         tween(duration, delayMillis = delayMs), label = "lyricBlur$index")
-    val lagSeconds by animateFloatAsState(
+    val lagSeconds = animateFloatAsState(
         if (motion.stagger && allowMotion) min(distance, 4) * motion.staggerDelayMs / 1000f else 0f,
         tween(if (allowMotion) 160 else 0), label = "lyricLag$index",
     )
     val textAlignment = when (alignment) { HomeLyricsPrefs.CENTER -> TextAlign.Center; HomeLyricsPrefs.RIGHT -> TextAlign.End; else -> TextAlign.Start }
     val origin = TransformOrigin(when (alignment) { HomeLyricsPrefs.CENTER -> .5f; HomeLyricsPrefs.RIGHT -> 1f; else -> 0f }, .5f)
     val color = if (index == focused) activeColor else foregroundColor
+    val blurCache = remember { HomeLyricBlurCache() }
     Column(
         Modifier.fillMaxWidth().graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
+            scaleX = scale.value
+            scaleY = scale.value
+            this.alpha = alpha.value
             transformOrigin = origin
-            translationY = if (motion.stagger && allowMotion) (scrollVelocity.value * lagSeconds).coerceIn(-48.dp.toPx(), 48.dp.toPx()) else 0f
-        }.blur(depth.dp).combinedClickable(
+            translationY = if (motion.stagger && allowMotion) (scrollVelocity.value * lagSeconds.value).coerceIn(-48.dp.toPx(), 48.dp.toPx()) else 0f
+            renderEffect = blurCache.effect(depth.value.dp.toPx())
+            clip = renderEffect != null
+        }.combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
             onClick = { if (timed) onClick() },
