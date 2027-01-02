@@ -406,7 +406,7 @@ private fun HomeLyricRow(
             highlightColor = activeColor, focusProgress = focusProgress)
         if (translationMode == LyricsOverlayService.TRANSLATION_BILINGUAL && line.translation.isNotBlank()) {
             Text(line.translation, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).graphicsLayer {
-                alpha = .78f + .22f * focusProgress.value
+                this.alpha = .78f + .22f * focusProgress.value
             }, color = foregroundColor,
                 fontSize = appearance.translationSize.sp, lineHeight = (appearance.translationSize * 1.4f).sp,
                 textAlign = textAlignment, fontWeight = FontWeight(appearance.fontWeight))
