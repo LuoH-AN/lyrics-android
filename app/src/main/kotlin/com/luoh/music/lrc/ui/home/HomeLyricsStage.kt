@@ -256,6 +256,7 @@ private fun HomeScrollingLyricsStage(state: HomePresentationState, modifier: Mod
                         scrollVelocity = scrollVelocity,
                         timed = document.timed,
                         nextLineMs = timeline.getOrNull(index + 1),
+                        focusedIntervalMs = timeline.getOrNull(focused + 1)?.minus(timeline.getOrNull(focused) ?: 0L),
                         onClick = { if (onLyricTap != null) onLyricTap() else state.seek(line.startMs - state.displayOffsetMs) },
                         onLongClick = { state.beginSharing(index) },
                         activeColor = if (albumBackground) foreground else MaterialTheme.colorScheme.primary,
@@ -344,6 +345,7 @@ private fun HomeLyricRow(
     scrollVelocity: State<Float>,
     timed: Boolean,
     nextLineMs: Long?,
+    focusedIntervalMs: Long?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     activeColor: Color,
@@ -352,22 +354,29 @@ private fun HomeLyricRow(
 ) {
     val context = LocalContext.current
     val distance = abs(index - focused)
-    val duration = if (allowMotion && motion.easedScroll) motion.scrollDurationMs else 0
+    val duration = if (allowMotion && motion.easedScroll) {
+        minOf(motion.scrollDurationMs.toLong(), ((focusedIntervalMs?.takeIf { it > 0L }
+            ?: motion.scrollDurationMs.toLong()) * .85f).toLong()).coerceIn(180L, 1500L).toInt()
+    } else 0
+    val rowDuration = if (index < focused) (duration * 1.12f).toInt().coerceAtMost(1500) else duration
+    val handoffDuration = if (allowMotion) (duration * .55f).toInt().coerceIn(180, 420) else 0
     val delayMs = if (allowMotion && motion.stagger) min(distance, 4) * motion.staggerDelayMs else 0
     val resting = when (distance) { 0 -> 1f; 1 -> .95f; 2 -> .92f; else -> .9f }
     val scale = animateFloatAsState(if (motion.scale) 1f - (1f - resting) * motion.scalePercent / 100f else 1f,
-        tween(duration, delayMillis = delayMs, easing = FastOutSlowInEasing), label = "lyricScale$index")
+        tween(rowDuration, delayMillis = delayMs, easing = FastOutSlowInEasing), label = "lyricScale$index")
     val alpha = animateFloatAsState(when (distance) { 0 -> 1f; 1 -> .78f; 2 -> .62f; 3 -> .48f; else -> .36f },
-        tween(if (allowMotion) 300 else 0, delayMillis = delayMs), label = "lyricAlpha$index")
+        tween(handoffDuration, delayMillis = delayMs), label = "lyricAlpha$index")
     val depth = animateFloatAsState(if (motion.depthBlur) (distance - 1).coerceIn(0, 3) * motion.blurPercent / 100f else 0f,
-        tween(duration, delayMillis = delayMs), label = "lyricBlur$index")
+        tween(rowDuration, delayMillis = delayMs), label = "lyricBlur$index")
+    val focusProgress = animateFloatAsState(if (index == focused) 1f else 0f,
+        tween(if (allowMotion && index < focused) handoffDuration + 80 else handoffDuration,
+            easing = FastOutSlowInEasing), label = "lyricFocus$index")
     val lagSeconds = animateFloatAsState(
         if (motion.stagger && allowMotion) min(distance, 4) * motion.staggerDelayMs / 1000f else 0f,
         tween(if (allowMotion) 160 else 0), label = "lyricLag$index",
     )
     val textAlignment = when (alignment) { HomeLyricsPrefs.CENTER -> TextAlign.Center; HomeLyricsPrefs.RIGHT -> TextAlign.End; else -> TextAlign.Start }
     val origin = TransformOrigin(when (alignment) { HomeLyricsPrefs.CENTER -> .5f; HomeLyricsPrefs.RIGHT -> 1f; else -> 0f }, .5f)
-    val color = if (index == focused) activeColor else foregroundColor
     val blurCache = remember { HomeLyricBlurCache() }
     Column(
         Modifier.fillMaxWidth().graphicsLayer {
@@ -389,13 +398,16 @@ private fun HomeLyricRow(
         val primary = if (translationMode == LyricsOverlayService.TRANSLATION_TRANSLATED && line.translation.isNotBlank()) line.translation else line.text
         val characterMotion = motion.characterMotion
         val wordTiming = translationMode != LyricsOverlayService.TRANSLATION_TRANSLATED && line.words.isNotEmpty()
-        val floatCharacters = allowMotion && timed && wordTiming && index == focused && characterMotion.visible
+        val floatCharacters = allowMotion && timed && wordTiming && characterMotion.visible
         KaraokeLyricText(primary, line, position, index < focused, index == focused,
-            wordTiming = wordTiming, color = if (floatCharacters) foregroundColor else color,
+            wordTiming = wordTiming, color = foregroundColor,
             textAlign = textAlignment, appearance = appearance,
-            characterMotion = characterMotion.takeIf { floatCharacters }, nextLineMs = nextLineMs)
+            characterMotion = characterMotion.takeIf { floatCharacters }, nextLineMs = nextLineMs,
+            highlightColor = activeColor, focusProgress = focusProgress)
         if (translationMode == LyricsOverlayService.TRANSLATION_BILINGUAL && line.translation.isNotBlank()) {
-            Text(line.translation, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = color,
+            Text(line.translation, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).graphicsLayer {
+                alpha = .78f + .22f * focusProgress.value
+            }, color = foregroundColor,
                 fontSize = appearance.translationSize.sp, lineHeight = (appearance.translationSize * 1.4f).sp,
                 textAlign = textAlignment, fontWeight = FontWeight(appearance.fontWeight))
         }

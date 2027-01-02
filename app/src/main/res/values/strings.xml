@@ -466,7 +466,7 @@
     <string name="reveal_unit">Reveal unit</string>
     <string name="right">Right</string>
     <string name="rise">Rise</string>
-    <string name="rise_duration">Rise duration</string>
+    <string name="rise_duration">Float duration</string>
     <string name="rose">Rose</string>
     <string name="saturation">Saturation</string>
     <string name="save">Save</string>

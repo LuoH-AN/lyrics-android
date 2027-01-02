@@ -83,7 +83,7 @@ internal fun scrollingLyricCues(line: LyricLine, nextLineMs: Long?): List<Scroll
     }
 }
 
-/** Each character finishes its rise independently of how quickly it was sung. */
+/** Reuse the same smooth curve for lift, settling and release. */
 private val scrollingLiftCurve = FloatArray(513) { FastOutSlowInEasing.transform(it / 512f) }
 
 internal fun scrollingLyricLift(elapsedMs: Long, durationMs: Int): Float {
@@ -91,6 +91,21 @@ internal fun scrollingLyricLift(elapsedMs: Long, durationMs: Int): Float {
     val index = sample.toInt()
     val first = scrollingLiftCurve[index]
     return first + (scrollingLiftCurve[minOf(index + 1, 512)] - first) * (sample - index)
+}
+
+/** Short syllables lift promptly; held syllables settle gently before returning to the baseline. */
+internal fun scrollingLyricFloat(cue: ScrollingLyricCue, positionMs: Long, durationMs: Int): Float {
+    val elapsed = positionMs - cue.startMs
+    if (elapsed <= 0L) return 0f
+    val sungMs = (cue.endMs - cue.startMs).coerceAtLeast(1L)
+    val riseMs = minOf((durationMs * .55f).toLong(), (sungMs * .75f).toLong()).coerceIn(60L, 650L).toInt()
+    val releaseMs = (durationMs * .55f).toInt().coerceIn(160, 650)
+    val releaseStart = maxOf(sungMs, riseMs.toLong())
+    if (elapsed >= releaseStart + releaseMs) return 0f
+    val rise = scrollingLyricLift(elapsed, riseMs)
+    val settle = scrollingLyricLift(elapsed - riseMs, (riseMs * .7f).toInt().coerceAtLeast(1))
+    val release = scrollingLyricLift(elapsed - releaseStart, releaseMs)
+    return rise * (1f - .16f * settle) * (1f - release)
 }
 
 internal fun scrollingLyricGlow(cue: ScrollingLyricCue, positionMs: Long): Float {
@@ -128,12 +143,14 @@ internal fun KaraokeLyricText(
     modifier: Modifier = Modifier,
     characterMotion: ScrollingCharacterMotion? = null,
     nextLineMs: Long? = null,
+    highlightColor: Color = color,
+    focusProgress: State<Float>? = null,
 ) {
-    val float = active && wordTiming && text == line.text && characterMotion?.visible == true
+    val float = (active || fullySung) && wordTiming && text == line.text && characterMotion?.visible == true
     val cues = remember(line, nextLineMs, float) {
         if (float) scrollingLyricCues(line, nextLineMs) else emptyList()
     }
-    val baseColor = if (wordTiming) color.copy(alpha = if (cues.isEmpty()) .32f else .43f) else color
+    val baseColor = if (wordTiming) color.copy(alpha = if (characterMotion?.visible == true) .43f else .32f) else color
     val glowMeasurer = if (cues.isNotEmpty() && (characterMotion?.glowPercent ?: 0) > 0) rememberTextMeasurer() else null
     var layout by remember(text, textAlign) { mutableStateOf<TextLayoutResult?>(null) }
     Text(
@@ -146,7 +163,11 @@ internal fun KaraokeLyricText(
         onTextLayout = { layout = it },
         modifier = modifier.fillMaxWidth().drawWithCache {
             val result = layout
-            if (result == null || !wordTiming) return@drawWithCache onDrawWithContent { drawContent() }
+            if (result == null) return@drawWithCache onDrawWithContent { drawContent() }
+            if (!wordTiming) return@drawWithCache onDrawWithContent {
+                val tint = lerp(color, highlightColor, focusProgress?.value ?: if (active) 1f else 0f)
+                drawText(result, color = tint)
+            }
             val glyphs = cues.mapNotNull { cue ->
                 val path = result.getPathForRange(cue.first, cue.end)
                 val bounds = path.getBounds()
@@ -171,10 +192,19 @@ internal fun KaraokeLyricText(
             val lift = (characterMotion?.liftDp ?: 0).dp.toPx()
             val glow = (characterMotion?.glowPercent ?: 0) / 100f
             val riseMs = characterMotion?.durationMs ?: 1
+            val releaseMs = (riseMs * .55f).toInt().coerceIn(160, 650)
+            val floatingEndMs = glyphs.maxOfOrNull {
+                maxOf(it.cue.endMs, it.cue.startMs + 650L).coerceAtMost(Long.MAX_VALUE - releaseMs) + releaseMs
+            } ?: 0L
             val glowRadius = (appearance.fontSize.sp.toPx() * .23f).coerceAtLeast(1f)
             val shadows = arrayOfNulls<Shadow>(65)
             onDrawWithContent {
-                val now = if (active) position.value else 0L
+                val now = position.value
+                val tint = lerp(color, highlightColor, focusProgress?.value ?: if (active) 1f else 0f)
+                if (fullySung && now >= floatingEndMs) {
+                    drawText(result, color = tint)
+                    return@onDrawWithContent
+                }
                 if (glyphs.isEmpty()) {
                     drawContent()
                     val sung = when {
@@ -183,7 +213,7 @@ internal fun KaraokeLyricText(
                         else -> 0f
                     }
                     if (sung > 0f) {
-                        clipPath(highlight.update(sung)) { drawText(result, color = color) }
+                        clipPath(highlight.update(sung)) { drawText(result, color = tint) }
                     }
                     return@onDrawWithContent
                 }
@@ -191,13 +221,12 @@ internal fun KaraokeLyricText(
                 var changedDirty = false
                 var settledDirty = false
                 glyphs.forEachIndexed { index, glyph ->
-                    val elapsed = now - glyph.cue.startMs
-                    val rise = if (lift > 0f) scrollingLyricLift(elapsed, riseMs) else 0f
-                    val progress = glyph.cue.progress(now)
+                    val rise = if (lift > 0f) scrollingLyricFloat(glyph.cue, now, riseMs) else 0f
+                    val progress = if (fullySung) 1f else glyph.cue.progress(now)
                     rises[index] = rise
                     brightness[index] = progress
                     val hasChanged = progress > 0f || rise > 0f
-                    val hasSettled = hasChanged && progress >= 1f && (rise >= 1f || lift == 0f)
+                    val hasSettled = hasChanged && progress >= 1f && rise <= 0f
                     if (changedGlyphs[index] != hasChanged) {
                         changedGlyphs[index] = hasChanged
                         changedDirty = true
@@ -228,15 +257,15 @@ internal fun KaraokeLyricText(
                 }
                 if (changed.isEmpty) drawContent()
                 else clipPath(changed, clipOp = ClipOp.Difference) { this@onDrawWithContent.drawContent() }
-                if (!settled.isEmpty) translate(top = -lift) {
-                    clipPath(settled) { drawText(result, color = color) }
+                if (!settled.isEmpty) {
+                    clipPath(settled) { drawText(result, color = tint) }
                 }
                 glyphs.forEachIndexed { index, glyph ->
                     val rise = rises[index]
                     val progress = brightness[index]
-                    if ((progress > 0f || rise > 0f) && !(progress >= 1f && (rise >= 1f || lift == 0f))) {
+                    if ((progress > 0f || rise > 0f) && !(progress >= 1f && rise <= 0f)) {
                         translate(top = -lift * rise) {
-                            clipPath(glyph.path) { drawText(result, color = lerp(baseColor, color, progress)) }
+                            clipPath(glyph.path) { drawText(result, color = lerp(baseColor, tint, progress)) }
                         }
                     }
                 }
