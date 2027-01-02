@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -174,6 +175,7 @@ internal fun HomeAlbumBackground(
     modifier: Modifier = Modifier,
     continuousMotion: Boolean = true,
     blurPercent: Int = HomeLyricsPrefs.DEFAULT_ALBUM_BACKGROUND_BLUR,
+    flowing: Boolean = false,
 ) {
     val cover = state.snapshot.cover
     val hasCover = cover != null && !cover.isRecycled
@@ -192,7 +194,7 @@ internal fun HomeAlbumBackground(
         val cycle = (2 * PI).toFloat()
         while (true) {
             motion.animateTo(cycle, tween(
-                durationMillis = (40_000 * (1f - motion.value / cycle)).toInt().coerceAtLeast(1),
+                durationMillis = (60_000 * (1f - motion.value / cycle)).toInt().coerceAtLeast(1),
                 easing = LinearEasing,
             ))
             motion.snapTo(0f)
@@ -211,6 +213,7 @@ internal fun HomeAlbumBackground(
             phase = { motion.value },
             modifier = Modifier.fillMaxSize(),
             blurPercent = blurPercent,
+            flowing = flowing,
         )
         if (hasCover) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = topAlpha),
@@ -261,8 +264,11 @@ internal fun HomeAlbumArtwork(
     phase: () -> Float,
     modifier: Modifier = Modifier,
     blurPercent: Int = HomeLyricsPrefs.DEFAULT_ALBUM_BACKGROUND_BLUR,
+    flowing: Boolean = false,
 ) {
     var layers by remember { mutableStateOf(AlbumArtworkLayers(bitmap)) }
+    val flowAmount = animateFloatAsState(if (flowing) 1f else 0f,
+        tween(if (allowFade) 700 else 0, easing = FastOutSlowInEasing), label = "albumFlow")
     LaunchedEffect(bitmap, allowFade) {
         val displayed = layers
         val next = if (bitmap !== displayed.current) {
@@ -287,21 +293,29 @@ internal fun HomeAlbumArtwork(
     }
     val displayed = layers
     Box(modifier) {
-        displayed.previous?.takeUnless { it.isRecycled }?.let { AlbumArtworkImage(it, phase) { 1f } }
-        displayed.current?.takeUnless { it.isRecycled }?.let { AlbumArtworkImage(it, phase) { displayed.reveal.value } }
+        displayed.previous?.takeUnless { it.isRecycled }?.let {
+            AlbumArtworkImage(it, phase, flowAmount, blurPercent) { 1f }
+        }
+        displayed.current?.takeUnless { it.isRecycled }?.let {
+            AlbumArtworkImage(it, phase, flowAmount, blurPercent) { displayed.reveal.value }
+        }
     }
 }
 
 @Composable
-private fun AlbumArtworkImage(bitmap: Bitmap, phase: () -> Float, opacity: () -> Float) {
-    Image(remember(bitmap) { bitmap.asImageBitmap() }, contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize().graphicsLayer {
-            val position = phase()
-            scaleX = 1.1f + .025f * sin(position)
-            scaleY = scaleX
-            translationX = size.width * .015f * cos(position)
-            translationY = size.height * .015f * sin(position)
-            alpha = opacity()
-        })
+private fun AlbumArtworkImage(bitmap: Bitmap, phase: () -> Float, flowAmount: State<Float>,
+    blurPercent: Int, opacity: () -> Float) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacity() }) {
+        Image(remember(bitmap) { bitmap.asImageBitmap() }, contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val position = phase()
+                scaleX = 1.1f + .025f * sin(position)
+                scaleY = scaleX
+                translationX = size.width * .015f * cos(position)
+                translationY = size.height * .015f * sin(position)
+            })
+        HomeFlowingBackground(bitmap, phase, blurPercent,
+            Modifier.fillMaxSize().graphicsLayer { alpha = flowAmount.value })
+    }
 }

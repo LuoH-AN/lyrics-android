@@ -67,6 +67,7 @@ internal fun HomeAlignmentSettings(
     val alignment = remember(revision) { HomeLyricsPrefs.alignment(context) }
     val albumBackground = remember(revision) { HomeLyricsPrefs.albumBackground(context) }
     val albumBackgroundBlur = remember(revision) { HomeLyricsPrefs.albumBackgroundBlur(context) }
+    val flowingBackground = remember(revision) { HomeLyricsPrefs.flowingBackground(context) }
     val coverShape = remember(revision) { HomeLyricsPrefs.coverShape(context) }
     val appearance = remember(revision) { HomeLyricsPrefs.appearance(context) }
     val displayMode = remember(revision) { HomeLyricsPrefs.displayMode(context) }
@@ -117,6 +118,13 @@ internal fun HomeAlignmentSettings(
                 ) { HomeLyricsPrefs.saveAlbumBackground(context, it) }
             }
             if (albumBackground) {
+                add {
+                    SettingsSwitchItem(
+                        title = context.getString(R.string.flowing_background),
+                        icon = Icons.Default.BlurOn,
+                        checked = flowingBackground,
+                    ) { HomeLyricsPrefs.saveFlowingBackground(context, it) }
+                }
                 add {
                     SettingsSliderItem(
                         title = context.getString(R.string.album_background_blur),

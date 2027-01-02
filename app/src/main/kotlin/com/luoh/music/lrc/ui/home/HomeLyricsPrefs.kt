@@ -20,6 +20,7 @@ object HomeLyricsPrefs {
     const val KEY_ALIGNMENT = "alignment"
     const val KEY_ALBUM_BACKGROUND = "album_background"
     const val KEY_ALBUM_BACKGROUND_BLUR = "album_background_blur"
+    const val KEY_FLOWING_BACKGROUND = "flowing_background"
     const val DEFAULT_ALBUM_BACKGROUND_BLUR = 50
     const val KEY_COVER_SHAPE = "cover_shape"
     const val COVER_SHAPE_CIRCLE = "circle"
@@ -92,6 +93,14 @@ object HomeLyricsPrefs {
     fun saveAlbumBackgroundBlur(context: Context, percent: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt(KEY_ALBUM_BACKGROUND_BLUR, percent.coerceIn(0, 100)).apply()
+    }
+
+    fun flowingBackground(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FLOWING_BACKGROUND, false)
+
+    fun saveFlowingBackground(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_FLOWING_BACKGROUND, enabled).apply()
     }
 
     fun normalizeCoverShape(value: String?): String = when (value) {

@@ -85,6 +85,7 @@ internal fun ComposeHomeScreen(
     val prefs = remember(context) { context.getSharedPreferences(HomeLyricsPrefs.PREFS, Context.MODE_PRIVATE) }
     var backgroundEnabled by remember(context) { mutableStateOf(HomeLyricsPrefs.albumBackground(context)) }
     var backgroundBlur by remember(context) { mutableIntStateOf(HomeLyricsPrefs.albumBackgroundBlur(context)) }
+    var flowingBackground by remember(context) { mutableStateOf(HomeLyricsPrefs.flowingBackground(context)) }
     var coverShape by remember(context) { mutableStateOf(HomeLyricsPrefs.coverShape(context)) }
     var appearance by remember(context) { mutableStateOf(HomeLyricsPrefs.appearance(context)) }
     var popStyle by remember(context) { mutableStateOf(PopLyricsPrefs.style(context)) }
@@ -112,6 +113,8 @@ internal fun ComposeHomeScreen(
                 backgroundEnabled = HomeLyricsPrefs.albumBackground(context)
             if (key == HomeLyricsPrefs.KEY_ALBUM_BACKGROUND_BLUR || key == null)
                 backgroundBlur = HomeLyricsPrefs.albumBackgroundBlur(context)
+            if (key == HomeLyricsPrefs.KEY_FLOWING_BACKGROUND || key == null)
+                flowingBackground = HomeLyricsPrefs.flowingBackground(context)
             if (key == HomeLyricsPrefs.KEY_COVER_SHAPE || key == null)
                 coverShape = HomeLyricsPrefs.coverShape(context)
             popStyle = PopLyricsPrefs.style(context)
@@ -148,8 +151,9 @@ internal fun ComposeHomeScreen(
         if (!state.gateVisible && backgroundEnabled) HomeAlbumBackground(
             state,
             Modifier.fillMaxSize().testTag("home_album_background"),
-            continuousMotion = displayMode != HomeLyricsPrefs.POP,
+            continuousMotion = flowingBackground,
             blurPercent = backgroundBlur,
+            flowing = flowingBackground,
         )
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             val landscape = maxWidth > maxHeight

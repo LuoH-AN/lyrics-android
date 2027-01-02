@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -174,14 +175,18 @@ private fun ComposeMotionPreview(style: MotionStyle) {
             val distance = abs(index - active)
             val duration = if (style.easedScroll) style.scrollDurationMs else 0
             val stagger = if (style.stagger) distance * style.staggerDelayMs else 0
+            val stiffness = (6000f / (duration + stagger).coerceAtLeast(180)).let { it * it }
+            val spatialAnimation = if (duration > 0) spring<Float>(dampingRatio = .86f,
+                stiffness = stiffness, visibilityThreshold = .001f) else tween<Float>(0)
             val scale by animateFloatAsState(
                 if (style.scale) 1f - (distance * .045f * style.scalePercent / 100f).coerceAtMost(.2f) else 1f,
-                tween(duration, delayMillis = stagger, easing = FastOutSlowInEasing),
+                spatialAnimation,
                 label = "previewScale$index",
             )
             val translation by animateFloatAsState(
                 (2 - active) * rowTravelPx,
-                tween(duration, delayMillis = stagger, easing = FastOutSlowInEasing),
+                if (duration > 0) spring<Float>(dampingRatio = .82f, stiffness = stiffness)
+                    else tween<Float>(0),
                 label = "previewScroll$index",
             )
             val color by animateColorAsState(
@@ -191,7 +196,7 @@ private fun ComposeMotionPreview(style: MotionStyle) {
             )
             val blur by animateFloatAsState(
                 if (style.depthBlur) (distance - 1).coerceAtLeast(0) * style.blurPercent / 100f else 0f,
-                tween(duration),
+                spatialAnimation,
                 label = "previewBlur$index",
             )
             Text(

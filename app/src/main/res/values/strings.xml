@@ -708,6 +708,7 @@
     <string name="android_12_required">Requires Android 12 or later</string>
     <string name="saved_sync_offsets_summary">View or edit per-song offsets</string>
     <string name="album_background_blur">Background blur</string>
+    <string name="flowing_background">Flowing background</string>
     <string name="ignore_this_version">Skip this version</string>
     <string name="new_nightly_available">Nightly %1$s available</string>
     <string name="support_star_title">Enjoying Desktop Lyrics?</string>

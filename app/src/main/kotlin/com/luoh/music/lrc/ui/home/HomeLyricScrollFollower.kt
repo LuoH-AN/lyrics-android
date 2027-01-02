@@ -2,8 +2,11 @@ package com.luoh.music.lrc.ui.home
 
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
-/** A critically damped follower: changing the target preserves the current velocity. */
+/** A gently elastic follower; fast lines damp more strongly and new targets retain momentum. */
 internal class HomeLyricScrollFollower {
     var velocity: Float = 0f
         private set
@@ -18,10 +21,14 @@ internal class HomeLyricScrollFollower {
         val omega = 6f / (duration / 1000f)
         // The closed-form spring remains stable after a missed frame; keep real elapsed time.
         val dt = elapsedSeconds.coerceIn(.001f, .25f)
-        val decay = exp(-omega * dt)
-        val tangent = velocity - omega * error
-        val move = error + (-error + tangent * dt) * decay
-        velocity = (velocity - omega * tangent * dt) * decay
+        val damping = .82f + .12f * (1f - (lineIntervalMs / 850f).coerceIn(0f, 1f))
+        val decayRate = damping * omega
+        val frequency = omega * sqrt(1f - damping * damping)
+        val decay = exp(-decayRate * dt)
+        val cosine = cos(frequency * dt)
+        val sine = sin(frequency * dt)
+        val move = error + decay * (-error * cosine + (velocity - decayRate * error) / frequency * sine)
+        velocity = decay * (velocity * cosine + (omega * omega * error - decayRate * velocity) / frequency * sine)
         return move
     }
 }

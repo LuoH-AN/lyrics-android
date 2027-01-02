@@ -3,6 +3,7 @@ package com.luoh.music.lrc.ui.home
 import android.os.Build
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
@@ -80,6 +81,7 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tanh
 
 @Composable
 internal fun HomeLyricsStage(state: HomePresentationState, modifier: Modifier = Modifier, albumBackground: Boolean = false,
@@ -362,12 +364,17 @@ private fun HomeLyricRow(
     val handoffDuration = if (allowMotion) (duration * .55f).toInt().coerceIn(180, 420) else 0
     val delayMs = if (allowMotion && motion.stagger) min(distance, 4) * motion.staggerDelayMs else 0
     val resting = when (distance) { 0 -> 1f; 1 -> .95f; 2 -> .92f; else -> .9f }
+    val spatialAnimation = if (duration > 0) spring<Float>(
+        dampingRatio = .86f,
+        stiffness = (6000f / rowDuration.coerceAtLeast(180)).let { it * it },
+        visibilityThreshold = .001f,
+    ) else tween<Float>(0)
     val scale = animateFloatAsState(if (motion.scale) 1f - (1f - resting) * motion.scalePercent / 100f else 1f,
-        tween(rowDuration, delayMillis = delayMs, easing = FastOutSlowInEasing), label = "lyricScale$index")
+        spatialAnimation, label = "lyricScale$index")
     val alpha = animateFloatAsState(when (distance) { 0 -> 1f; 1 -> .78f; 2 -> .62f; 3 -> .48f; else -> .36f },
         tween(handoffDuration, delayMillis = delayMs), label = "lyricAlpha$index")
     val depth = animateFloatAsState(if (motion.depthBlur) (distance - 1).coerceIn(0, 3) * motion.blurPercent / 100f else 0f,
-        tween(rowDuration, delayMillis = delayMs), label = "lyricBlur$index")
+        spatialAnimation, label = "lyricBlur$index")
     val focusProgress = animateFloatAsState(if (index == focused) 1f else 0f,
         tween(if (allowMotion && index < focused) handoffDuration + 80 else handoffDuration,
             easing = FastOutSlowInEasing), label = "lyricFocus$index")
@@ -384,7 +391,10 @@ private fun HomeLyricRow(
             scaleY = scale.value
             this.alpha = alpha.value
             transformOrigin = origin
-            translationY = if (motion.stagger && allowMotion) (scrollVelocity.value * lagSeconds.value).coerceIn(-48.dp.toPx(), 48.dp.toPx()) else 0f
+            translationY = if (motion.stagger && allowMotion) {
+                val reach = 48.dp.toPx()
+                tanh(scrollVelocity.value * lagSeconds.value / reach) * reach
+            } else 0f
             renderEffect = blurCache.effect(depth.value.dp.toPx())
             clip = renderEffect != null
         }.combinedClickable(
