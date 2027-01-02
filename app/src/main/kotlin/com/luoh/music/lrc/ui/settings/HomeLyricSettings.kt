@@ -68,6 +68,7 @@ internal fun HomeAlignmentSettings(
     val albumBackground = remember(revision) { HomeLyricsPrefs.albumBackground(context) }
     val albumBackgroundBlur = remember(revision) { HomeLyricsPrefs.albumBackgroundBlur(context) }
     val flowingBackground = remember(revision) { HomeLyricsPrefs.flowingBackground(context) }
+    val focusPosition = remember(revision) { HomeLyricsPrefs.focusPosition(context) }
     val coverShape = remember(revision) { HomeLyricsPrefs.coverShape(context) }
     val appearance = remember(revision) { HomeLyricsPrefs.appearance(context) }
     val displayMode = remember(revision) { HomeLyricsPrefs.displayMode(context) }
@@ -89,6 +90,14 @@ internal fun HomeAlignmentSettings(
                 ),
                 icon = Icons.Default.Lyrics,
             ) { HomeLyricsPrefs.saveDisplayMode(context, it) }
+        }, {
+            SettingsSliderItem(
+                title = context.getString(R.string.current_line_position),
+                value = focusPosition,
+                range = 10..90,
+                unit = "%",
+                icon = Icons.Default.Layers,
+            ) { HomeLyricsPrefs.saveFocusPosition(context, it) }
         }),
     )
 

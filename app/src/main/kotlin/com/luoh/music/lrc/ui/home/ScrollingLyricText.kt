@@ -94,11 +94,13 @@ internal fun scrollingLyricLift(elapsedMs: Long, durationMs: Int): Float {
 }
 
 /** Short syllables lift promptly; held syllables settle gently before returning to the baseline. */
-internal fun scrollingLyricFloat(cue: ScrollingLyricCue, positionMs: Long, durationMs: Int): Float {
+internal fun scrollingLyricFloat(cue: ScrollingLyricCue, positionMs: Long, durationMs: Int,
+    holdAfterFloat: Boolean = false): Float {
     val elapsed = positionMs - cue.startMs
     if (elapsed <= 0L) return 0f
     val sungMs = (cue.endMs - cue.startMs).coerceAtLeast(1L)
     val riseMs = minOf((durationMs * .55f).toLong(), (sungMs * .75f).toLong()).coerceIn(60L, 650L).toInt()
+    if (holdAfterFloat) return scrollingLyricLift(elapsed, riseMs)
     val releaseMs = (durationMs * .55f).toInt().coerceIn(160, 650)
     val releaseStart = maxOf(sungMs, riseMs.toLong())
     if (elapsed >= releaseStart + releaseMs) return 0f
@@ -192,6 +194,7 @@ internal fun KaraokeLyricText(
             val lift = (characterMotion?.liftDp ?: 0).dp.toPx()
             val glow = (characterMotion?.glowPercent ?: 0) / 100f
             val riseMs = characterMotion?.durationMs ?: 1
+            val holdAfterFloat = characterMotion?.holdAfterFloat == true
             val releaseMs = (riseMs * .55f).toInt().coerceIn(160, 650)
             val floatingEndMs = glyphs.maxOfOrNull {
                 maxOf(it.cue.endMs, it.cue.startMs + 650L).coerceAtMost(Long.MAX_VALUE - releaseMs) + releaseMs
@@ -202,7 +205,9 @@ internal fun KaraokeLyricText(
                 val now = position.value
                 val tint = lerp(color, highlightColor, focusProgress?.value ?: if (active) 1f else 0f)
                 if (fullySung && now >= floatingEndMs) {
-                    drawText(result, color = tint)
+                    translate(top = if (holdAfterFloat && glyphs.isNotEmpty()) -lift else 0f) {
+                        drawText(result, color = tint)
+                    }
                     return@onDrawWithContent
                 }
                 if (glyphs.isEmpty()) {
@@ -221,12 +226,13 @@ internal fun KaraokeLyricText(
                 var changedDirty = false
                 var settledDirty = false
                 glyphs.forEachIndexed { index, glyph ->
-                    val rise = if (lift > 0f) scrollingLyricFloat(glyph.cue, now, riseMs) else 0f
+                    val rise = if (lift > 0f) scrollingLyricFloat(glyph.cue, now, riseMs, holdAfterFloat) else 0f
                     val progress = if (fullySung) 1f else glyph.cue.progress(now)
                     rises[index] = rise
                     brightness[index] = progress
                     val hasChanged = progress > 0f || rise > 0f
-                    val hasSettled = hasChanged && progress >= 1f && rise <= 0f
+                    val hasSettled = hasChanged && progress >= 1f &&
+                        (if (holdAfterFloat && lift > 0f) rise >= 1f else rise <= 0f)
                     if (changedGlyphs[index] != hasChanged) {
                         changedGlyphs[index] = hasChanged
                         changedDirty = true
@@ -257,13 +263,13 @@ internal fun KaraokeLyricText(
                 }
                 if (changed.isEmpty) drawContent()
                 else clipPath(changed, clipOp = ClipOp.Difference) { this@onDrawWithContent.drawContent() }
-                if (!settled.isEmpty) {
+                if (!settled.isEmpty) translate(top = if (holdAfterFloat) -lift else 0f) {
                     clipPath(settled) { drawText(result, color = tint) }
                 }
                 glyphs.forEachIndexed { index, glyph ->
                     val rise = rises[index]
                     val progress = brightness[index]
-                    if ((progress > 0f || rise > 0f) && !(progress >= 1f && rise <= 0f)) {
+                    if ((progress > 0f || rise > 0f) && !settledGlyphs[index]) {
                         translate(top = -lift * rise) {
                             clipPath(glyph.path) { drawText(result, color = lerp(baseColor, tint, progress)) }
                         }

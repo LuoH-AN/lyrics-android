@@ -86,18 +86,21 @@ import kotlin.math.tanh
 @Composable
 internal fun HomeLyricsStage(state: HomePresentationState, modifier: Modifier = Modifier, albumBackground: Boolean = false,
     appearance: HomeLyricAppearance = HomeLyricAppearance(), displayMode: String = HomeLyricsPrefs.SCROLL,
-    popStyle: PopLyricsStyle = PopLyricsStyle(), popPlayback: PopPlaybackFrame? = null, onLyricTap: (() -> Unit)? = null) {
+    popStyle: PopLyricsStyle = PopLyricsStyle(), popPlayback: PopPlaybackFrame? = null, onLyricTap: (() -> Unit)? = null,
+    focusPositionPercent: Int = HomeLyricsPrefs.DEFAULT_FOCUS_POSITION) {
     val pop = displayMode == HomeLyricsPrefs.POP && state.document.timed && state.document.lines.isNotEmpty()
     if (pop) {
-        PopLyricsStage(state, modifier, albumBackground, appearance, popStyle, requireNotNull(popPlayback), onLyricTap)
+        PopLyricsStage(state, modifier, albumBackground, appearance, popStyle, requireNotNull(popPlayback), onLyricTap,
+            focusPositionPercent = focusPositionPercent)
     } else {
-        HomeScrollingLyricsStage(state, modifier.homeLyricsFade(), albumBackground, appearance, onLyricTap)
+        HomeScrollingLyricsStage(state, modifier.homeLyricsFade(), albumBackground, appearance, onLyricTap, focusPositionPercent)
     }
 }
 
 @Composable
 private fun HomeScrollingLyricsStage(state: HomePresentationState, modifier: Modifier = Modifier, albumBackground: Boolean = false,
-    appearance: HomeLyricAppearance = HomeLyricAppearance(), onLyricTap: (() -> Unit)? = null) {
+    appearance: HomeLyricAppearance = HomeLyricAppearance(), onLyricTap: (() -> Unit)? = null,
+    focusPositionPercent: Int = HomeLyricsPrefs.DEFAULT_FOCUS_POSITION) {
     val context = LocalContext.current
     val document = state.document
     val foreground = if (albumBackground) Color.White else MaterialTheme.colorScheme.onSurface
@@ -169,7 +172,8 @@ private fun HomeScrollingLyricsStage(state: HomePresentationState, modifier: Mod
     }
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
-        val centerPx = with(density) { (maxHeight * .45f).toPx() }
+        val anchor = focusPositionPercent.coerceIn(10, 90) / 100f
+        val centerPx = with(density) { (maxHeight * anchor).toPx() }
         val interludeHeightPx = with(density) { HomeInterludeRowHeight.toPx() }
         LaunchedEffect(timeline, centerPx, state.presentationActive, dragged, manualUntil, state.seekRevision,
             motion, policy.allowProgrammaticScrollMotion, appearance) {
@@ -237,7 +241,8 @@ private fun HomeScrollingLyricsStage(state: HomePresentationState, modifier: Mod
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 28.dp, vertical = maxHeight * .45f),
+            contentPadding = PaddingValues(start = 28.dp, end = 28.dp,
+                top = maxHeight * anchor, bottom = maxHeight * (1f - anchor)),
             verticalArrangement = Arrangement.spacedBy(appearance.lineSpacing.dp),
         ) {
             itemsIndexed(document.lines, key = { index, line -> "$index:${line.startMs}" }) { index, line ->
@@ -273,7 +278,7 @@ private fun HomeScrollingLyricsStage(state: HomePresentationState, modifier: Mod
 }
 
 /** Reuse the native effect between frames, including frames that only change scroll velocity. */
-private class HomeLyricBlurCache {
+internal class HomeLyricBlurCache {
     private var radius = -1f
     private var cached: RenderEffect? = null
 
@@ -287,6 +292,11 @@ private class HomeLyricBlurCache {
         return cached
     }
 }
+
+/** Keep adjacent lines soft and retain recognizable silhouettes farther from the focus. */
+internal fun homeLyricDepthBlurDp(distance: Int, percent: Int): Float =
+    if (distance <= 0 || percent <= 0) 0f else
+        ((3.2f + (distance - 1).coerceAtMost(3) * 2.2f) * percent / 45f).coerceAtMost(16f)
 
 private val HomeInterludeRowHeight = 88.dp
 
@@ -371,10 +381,13 @@ private fun HomeLyricRow(
     ) else tween<Float>(0)
     val scale = animateFloatAsState(if (motion.scale) 1f - (1f - resting) * motion.scalePercent / 100f else 1f,
         spatialAnimation, label = "lyricScale$index")
-    val alpha = animateFloatAsState(when (distance) { 0 -> 1f; 1 -> .78f; 2 -> .62f; 3 -> .48f; else -> .36f },
+    val alpha = animateFloatAsState(if (motion.depthBlur) when (distance) {
+        0 -> 1f; 1 -> .82f; 2 -> .72f; 3 -> .61f; 4 -> .50f; else -> .42f
+    } else when (distance) { 0 -> 1f; 1 -> .78f; 2 -> .62f; 3 -> .48f; else -> .36f },
         tween(handoffDuration, delayMillis = delayMs), label = "lyricAlpha$index")
-    val depth = animateFloatAsState(if (motion.depthBlur) (distance - 1).coerceIn(0, 3) * motion.blurPercent / 100f else 0f,
-        spatialAnimation, label = "lyricBlur$index")
+    val depth = animateFloatAsState(if (motion.depthBlur) homeLyricDepthBlurDp(distance, motion.blurPercent) else 0f,
+        tween(handoffDuration, delayMillis = if (distance == 0) 0 else delayMs,
+            easing = FastOutSlowInEasing), label = "lyricBlur$index")
     val focusProgress = animateFloatAsState(if (index == focused) 1f else 0f,
         tween(if (allowMotion && index < focused) handoffDuration + 80 else handoffDuration,
             easing = FastOutSlowInEasing), label = "lyricFocus$index")
@@ -395,8 +408,8 @@ private fun HomeLyricRow(
                 val reach = 48.dp.toPx()
                 tanh(scrollVelocity.value * lagSeconds.value / reach) * reach
             } else 0f
-            renderEffect = blurCache.effect(depth.value.dp.toPx())
-            clip = renderEffect != null
+            renderEffect = blurCache.effect(depth.value.coerceAtLeast(0f).dp.toPx())
+            clip = false
         }.combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,

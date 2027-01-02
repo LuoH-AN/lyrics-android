@@ -56,6 +56,13 @@ internal fun ScrollingLyricSettings(
             if (motion.enabled) {
                 add { ScrollingLyricPreview(motion, appearance) }
                 add {
+                    SettingsSwitchItem(
+                        title = context.getString(R.string.hold_after_float),
+                        icon = Icons.Default.Layers,
+                        checked = motion.holdAfterFloat,
+                    ) { enabled -> save { it.copy(holdAfterFloat = enabled) } }
+                }
+                add {
                     SettingsSliderItem(
                         title = context.getString(R.string.float_height),
                         value = motion.liftDp,

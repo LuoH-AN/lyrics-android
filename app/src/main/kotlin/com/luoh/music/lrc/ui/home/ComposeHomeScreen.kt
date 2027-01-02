@@ -86,6 +86,7 @@ internal fun ComposeHomeScreen(
     var backgroundEnabled by remember(context) { mutableStateOf(HomeLyricsPrefs.albumBackground(context)) }
     var backgroundBlur by remember(context) { mutableIntStateOf(HomeLyricsPrefs.albumBackgroundBlur(context)) }
     var flowingBackground by remember(context) { mutableStateOf(HomeLyricsPrefs.flowingBackground(context)) }
+    var focusPosition by remember(context) { mutableIntStateOf(HomeLyricsPrefs.focusPosition(context)) }
     var coverShape by remember(context) { mutableStateOf(HomeLyricsPrefs.coverShape(context)) }
     var appearance by remember(context) { mutableStateOf(HomeLyricsPrefs.appearance(context)) }
     var popStyle by remember(context) { mutableStateOf(PopLyricsPrefs.style(context)) }
@@ -115,6 +116,8 @@ internal fun ComposeHomeScreen(
                 backgroundBlur = HomeLyricsPrefs.albumBackgroundBlur(context)
             if (key == HomeLyricsPrefs.KEY_FLOWING_BACKGROUND || key == null)
                 flowingBackground = HomeLyricsPrefs.flowingBackground(context)
+            if (key == HomeLyricsPrefs.KEY_FOCUS_POSITION || key == null)
+                focusPosition = HomeLyricsPrefs.focusPosition(context)
             if (key == HomeLyricsPrefs.KEY_COVER_SHAPE || key == null)
                 coverShape = HomeLyricsPrefs.coverShape(context)
             popStyle = PopLyricsPrefs.style(context)
@@ -202,7 +205,8 @@ internal fun ComposeHomeScreen(
                         end = if (playerDockRight) sideSpace else 0.dp, bottom = bottomSpace)
                         .popStageCamera(popPlayback, popStyle, policy.allowSpatialTransitions),
                     darkAlbumBackground, appearance, displayMode, popStyle, popPlayback,
-                    onLyricTap = if (immersive) ({ controlsVisible = true }) else null)
+                    onLyricTap = if (immersive) ({ controlsVisible = true }) else null,
+                    focusPositionPercent = focusPosition)
                 val screenWidthPx = with(density) { maxWidth.roundToPx() }
                 val insetPx = with(density) { 16.dp.roundToPx() }
                 if (syncBarActive) {

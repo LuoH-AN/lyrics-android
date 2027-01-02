@@ -709,6 +709,8 @@
     <string name="saved_sync_offsets_summary">查看或修改单曲偏移</string>
     <string name="album_background_blur">背景模糊强度</string>
     <string name="flowing_background">流动背景</string>
+    <string name="current_line_position">当前句位置</string>
+    <string name="hold_after_float">浮动后保持</string>
     <string name="ignore_this_version">忽略此版本</string>
     <string name="new_nightly_available">发现新 Nightly 版本 %1$s</string>
     <string name="support_star_title">喜欢桌面歌词吗？</string>

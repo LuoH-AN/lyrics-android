@@ -21,6 +21,8 @@ object HomeLyricsPrefs {
     const val KEY_ALBUM_BACKGROUND = "album_background"
     const val KEY_ALBUM_BACKGROUND_BLUR = "album_background_blur"
     const val KEY_FLOWING_BACKGROUND = "flowing_background"
+    const val KEY_FOCUS_POSITION = "focus_position_percent"
+    const val DEFAULT_FOCUS_POSITION = 50
     const val DEFAULT_ALBUM_BACKGROUND_BLUR = 50
     const val KEY_COVER_SHAPE = "cover_shape"
     const val COVER_SHAPE_CIRCLE = "circle"
@@ -101,6 +103,15 @@ object HomeLyricsPrefs {
     fun saveFlowingBackground(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_FLOWING_BACKGROUND, enabled).apply()
+    }
+
+    fun focusPosition(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_FOCUS_POSITION, DEFAULT_FOCUS_POSITION).coerceIn(10, 90)
+
+    fun saveFocusPosition(context: Context, percent: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_FOCUS_POSITION, percent.coerceIn(10, 90)).apply()
     }
 
     fun normalizeCoverShape(value: String?): String = when (value) {

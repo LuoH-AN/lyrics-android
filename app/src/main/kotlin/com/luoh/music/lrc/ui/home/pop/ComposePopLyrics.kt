@@ -55,6 +55,7 @@ import com.luoh.music.lrc.lyrics.LyricLine
 import com.luoh.music.lrc.lyrics.LyricTiming
 import com.luoh.music.lrc.ui.agora.LocalAgoraMotionPolicy
 import com.luoh.music.lrc.ui.home.HomeLyricAppearance
+import com.luoh.music.lrc.ui.home.HomeLyricsPrefs
 import com.luoh.music.lrc.ui.home.HomePresentationState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -189,7 +190,8 @@ internal fun rememberPopPlayback(state: HomePresentationState, style: PopLyricsS
 @Composable
 internal fun PopLyricsStage(state: HomePresentationState, modifier: Modifier, albumBackground: Boolean,
     appearance: HomeLyricAppearance, style: PopLyricsStyle, frame: PopPlaybackFrame,
-    onLyricTap: (() -> Unit)? = null, interactive: Boolean = true) {
+    onLyricTap: (() -> Unit)? = null, interactive: Boolean = true,
+    focusPositionPercent: Int = HomeLyricsPrefs.DEFAULT_FOCUS_POSITION) {
     val context = LocalContext.current
     val cache = remember(state.document) { PopRenderCache() }
     val position = frame.position
@@ -204,7 +206,9 @@ internal fun PopLyricsStage(state: HomePresentationState, modifier: Modifier, al
     BoxWithConstraints(modifier.testTag("home_pop_stage")) {
         val density = LocalDensity.current
         val width = with(density) { maxWidth.toPx() }
-        val height = with(density) { maxHeight.toPx() }
+        val fullHeight = with(density) { maxHeight.toPx() }
+        val anchor = focusPositionPercent.coerceIn(10, 90) / 100f
+        val height = (fullHeight * 2f * minOf(anchor, 1f - anchor)).coerceAtLeast(1f)
         val bilingual = state.translationDisplayMode == LyricsOverlayService.TRANSLATION_BILINGUAL
         val capacity = remember(width, height, density, appearance, style, bilingual) {
             popStageLayout(width, height, density.density, density.fontScale, appearance, style, bilingual)
@@ -254,7 +258,9 @@ internal fun PopLyricsStage(state: HomePresentationState, modifier: Modifier, al
                 frame.line?.startMs ?: 0L, PopMotionOrchestration.cameraStyle(style), builder.width, builder.height)
             PopMotionOrchestration.transition(style, seed, flow)
         }
-        Box(Modifier.fillMaxSize().padding(horizontal = with(density) { composition.insetX.toDp() },
+        Box(Modifier.fillMaxWidth().height(with(density) { height.toDp() })
+            .offset { IntOffset(0, (fullHeight * anchor - height / 2f).roundToInt()) }
+            .padding(horizontal = with(density) { composition.insetX.toDp() },
             vertical = with(density) { composition.insetY.toDp() })) {
             if (frame.interlude != null || scenes == null) {
                 val gap = frame.interlude

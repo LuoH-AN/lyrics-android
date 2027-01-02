@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +33,7 @@ import com.luoh.music.lrc.ui.agora.LocalSettingsScrollRetentionActive
 import com.luoh.music.lrc.ui.agora.SettingsGroup
 import com.luoh.music.lrc.ui.home.HomeMotionPrefs
 import com.luoh.music.lrc.ui.home.MotionStyle
+import com.luoh.music.lrc.ui.home.homeLyricDepthBlurDp
 import com.luoh.music.lrc.ui.icons.filled.BlurOn
 import com.luoh.music.lrc.ui.icons.filled.FormatSize
 import com.luoh.music.lrc.ui.icons.filled.Layers
@@ -195,8 +197,8 @@ private fun ComposeMotionPreview(style: MotionStyle) {
                 label = "previewColor$index",
             )
             val blur by animateFloatAsState(
-                if (style.depthBlur) (distance - 1).coerceAtLeast(0) * style.blurPercent / 100f else 0f,
-                spatialAnimation,
+                if (style.depthBlur) homeLyricDepthBlurDp(distance, style.blurPercent) else 0f,
+                tween(duration, easing = FastOutSlowInEasing),
                 label = "previewBlur$index",
             )
             Text(
@@ -206,7 +208,7 @@ private fun ComposeMotionPreview(style: MotionStyle) {
                 fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.Medium,
                 modifier = Modifier.fillMaxWidth().graphicsLayer {
                     scaleX = scale; scaleY = scale; translationY = translation
-                }.blur(blur.dp),
+                }.blur(blur.coerceAtLeast(0f).dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
             )
         }
     }

@@ -45,6 +45,7 @@ data class ScrollingCharacterMotion(
     val liftDp: Int = 2,
     val glowPercent: Int = 65,
     val durationMs: Int = 800,
+    val holdAfterFloat: Boolean = false,
 ) {
     val visible: Boolean get() = enabled && (liftDp > 0 || glowPercent > 0)
 
@@ -75,6 +76,7 @@ object HomeMotionPrefs {
     private const val KEY_CHARACTER_LIFT = "character_float_height_dp"
     private const val KEY_CHARACTER_GLOW = "character_glow_percent"
     private const val KEY_CHARACTER_DURATION = "character_float_rise_ms"
+    private const val KEY_CHARACTER_HOLD = "character_hold_after_float"
 
     // 旧版三档模式，仅用于把已存的设置一次性迁移到独立开关。
     private const val LEGACY_KEY = "motion_mode"
@@ -115,6 +117,7 @@ object HomeMotionPrefs {
                 liftDp = prefs.getInt(KEY_CHARACTER_LIFT, previousLift ?: characterDefaults.liftDp),
                 glowPercent = prefs.getInt(KEY_CHARACTER_GLOW, characterDefaults.glowPercent),
                 durationMs = prefs.getInt(KEY_CHARACTER_DURATION, previousDuration ?: characterDefaults.durationMs),
+                holdAfterFloat = prefs.getBoolean(KEY_CHARACTER_HOLD, characterDefaults.holdAfterFloat),
             ).normalized(),
         )
     }
@@ -134,6 +137,7 @@ object HomeMotionPrefs {
             .putInt(KEY_CHARACTER_LIFT, characterMotion.liftDp)
             .putInt(KEY_CHARACTER_GLOW, characterMotion.glowPercent)
             .putInt(KEY_CHARACTER_DURATION, characterMotion.durationMs)
+            .putBoolean(KEY_CHARACTER_HOLD, characterMotion.holdAfterFloat)
             .apply()
     }
 

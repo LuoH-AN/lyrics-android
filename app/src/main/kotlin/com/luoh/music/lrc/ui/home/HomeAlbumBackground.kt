@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import com.luoh.music.lrc.ui.agora.LocalAgoraMotionPolicy
 import kotlinx.coroutines.Dispatchers
@@ -167,7 +168,8 @@ private fun blurAlbumAxis(source: IntArray, target: IntArray, width: Int, height
     }
 }
 
-private data class PreparedAlbumBackground(val bitmap: Bitmap?, val luminance: Float)
+private data class PreparedAlbumBackground(val bitmap: Bitmap?, val luminance: Float,
+    val palette: List<Color> = emptyList())
 
 @Composable
 internal fun HomeAlbumBackground(
@@ -183,7 +185,8 @@ internal fun HomeAlbumBackground(
         val previous = value.bitmap
         value = withContext(Dispatchers.Default) {
             val bitmap = prepareHomeAlbumBackground(cover, previous, blurPercent)
-            PreparedAlbumBackground(bitmap, estimateAlbumLuminance(bitmap))
+            PreparedAlbumBackground(bitmap, estimateAlbumLuminance(bitmap),
+                cover?.takeUnless { it.isRecycled }?.let(::albumFlowPalette) ?: emptyList())
         }
     }
     val motion = remember { Animatable(0f) }
@@ -201,7 +204,10 @@ internal fun HomeAlbumBackground(
         }
     }
     val allowFade = hasCover && state.presentationActive && LocalAgoraMotionPolicy.current.allowSpatialTransitions
-    val targetScrim = remember(prepared.luminance, blurPercent) { homeAlbumScrim(prepared.luminance, blurPercent) }
+    val targetScrim = remember(prepared.luminance, blurPercent, flowing) {
+        val scrim = homeAlbumScrim(prepared.luminance, blurPercent)
+        if (flowing) HomeAlbumScrim(scrim.top * .72f, scrim.middle * .72f, scrim.bottom * .82f) else scrim
+    }
     val scrimDuration = if (allowFade) 600 else 0
     val topAlpha by animateFloatAsState(targetScrim.top, tween(scrimDuration, easing = FastOutSlowInEasing), label = "scrimTop")
     val middleAlpha by animateFloatAsState(targetScrim.middle, tween(scrimDuration, easing = FastOutSlowInEasing), label = "scrimMid")
@@ -214,6 +220,7 @@ internal fun HomeAlbumBackground(
             modifier = Modifier.fillMaxSize(),
             blurPercent = blurPercent,
             flowing = flowing,
+            sourcePalette = prepared.palette,
         )
         if (hasCover) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = topAlpha),
@@ -255,6 +262,8 @@ private data class AlbumArtworkLayers(
     val current: Bitmap?,
     val previous: Bitmap? = null,
     val reveal: Animatable<Float, AnimationVector1D> = Animatable(1f),
+    val palette: List<Color> = emptyList(),
+    val previousPalette: List<Color> = emptyList(),
 )
 
 @Composable
@@ -265,16 +274,19 @@ internal fun HomeAlbumArtwork(
     modifier: Modifier = Modifier,
     blurPercent: Int = HomeLyricsPrefs.DEFAULT_ALBUM_BACKGROUND_BLUR,
     flowing: Boolean = false,
+    sourcePalette: List<Color> = emptyList(),
 ) {
-    var layers by remember { mutableStateOf(AlbumArtworkLayers(bitmap)) }
+    var layers by remember { mutableStateOf(AlbumArtworkLayers(bitmap, palette = sourcePalette)) }
     val flowAmount = animateFloatAsState(if (flowing) 1f else 0f,
         tween(if (allowFade) 700 else 0, easing = FastOutSlowInEasing), label = "albumFlow")
-    LaunchedEffect(bitmap, allowFade) {
+    LaunchedEffect(bitmap, allowFade, sourcePalette) {
         val displayed = layers
-        val next = if (bitmap !== displayed.current) {
+        val next = if (bitmap !== displayed.current || sourcePalette != displayed.palette) {
             val outgoing = displayed.current
             val underlay = displayed.previous
             val fraction = displayed.reveal.value
+            val visiblePalette = if (fraction < 1f && displayed.previousPalette.size == 4 && displayed.palette.size == 4)
+                List(4) { lerp(displayed.previousPalette[it], displayed.palette[it], fraction) } else displayed.palette
             // Continue from the visible blend when another cover arrives during a fade.
             val visible = if (allowFade && outgoing != null && underlay != null &&
                 !outgoing.isRecycled && !underlay.isRecycled && fraction < 1f)
@@ -283,39 +295,42 @@ internal fun HomeAlbumArtwork(
             // Animatable can hide the outgoing layer before recomposition draws
             // the replacement underlay, exposing a dark frame.
             AlbumArtworkLayers(bitmap, visible,
-                Animatable(if (allowFade && visible != null && bitmap != null) 0f else 1f))
+                Animatable(if (allowFade && visible != null && bitmap != null) 0f else 1f),
+                sourcePalette, visiblePalette)
                 .also { layers = it }
         } else displayed
         if (allowFade && next.reveal.value < 1f)
             next.reveal.animateTo(1f, tween(1200, easing = FastOutSlowInEasing))
         else next.reveal.snapTo(1f)
-        layers = next.copy(previous = null)
+        layers = next.copy(previous = null, previousPalette = emptyList())
     }
     val displayed = layers
     Box(modifier) {
         displayed.previous?.takeUnless { it.isRecycled }?.let {
-            AlbumArtworkImage(it, phase, flowAmount, blurPercent) { 1f }
+            AlbumArtworkImage(it, phase, flowAmount, blurPercent, displayed.previousPalette) { 1f }
         }
         displayed.current?.takeUnless { it.isRecycled }?.let {
-            AlbumArtworkImage(it, phase, flowAmount, blurPercent) { displayed.reveal.value }
+            AlbumArtworkImage(it, phase, flowAmount, blurPercent, displayed.palette) { displayed.reveal.value }
         }
     }
 }
 
 @Composable
 private fun AlbumArtworkImage(bitmap: Bitmap, phase: () -> Float, flowAmount: State<Float>,
-    blurPercent: Int, opacity: () -> Float) {
+    blurPercent: Int, palette: List<Color>, opacity: () -> Float) {
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacity() }) {
         Image(remember(bitmap) { bitmap.asImageBitmap() }, contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 val position = phase()
-                scaleX = 1.1f + .025f * sin(position)
+                val flow = flowAmount.value
+                scaleX = 1.1f + .025f * sin(position) + flow * (.42f + .06f * sin(position * 2f))
                 scaleY = scaleX
-                translationX = size.width * .015f * cos(position)
-                translationY = size.height * .015f * sin(position)
+                translationX = size.width * (.015f * cos(position) + flow * .055f * sin(position * 2f))
+                translationY = size.height * (.015f * sin(position) + flow * .055f * cos(position * 3f))
+                rotationZ = flow * 7f * sin(position)
             })
         HomeFlowingBackground(bitmap, phase, blurPercent,
-            Modifier.fillMaxSize().graphicsLayer { alpha = flowAmount.value })
+            Modifier.fillMaxSize().graphicsLayer { alpha = flowAmount.value * .65f }, palette)
     }
 }
