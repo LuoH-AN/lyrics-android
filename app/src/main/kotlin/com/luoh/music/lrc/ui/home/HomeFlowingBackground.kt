@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -84,7 +85,7 @@ internal fun albumFlowPalette(bitmap: Bitmap): List<Color> {
 
 @Composable
 internal fun HomeFlowingBackground(bitmap: Bitmap, phase: () -> Float, blurPercent: Int,
-    modifier: Modifier = Modifier, sourcePalette: List<Color> = emptyList()) {
+    modifier: Modifier = Modifier, sourcePalette: List<Color> = emptyList(), musicPulse: State<Float>? = null) {
     val accent = MaterialTheme.colorScheme.primary
     val palette = remember(bitmap, sourcePalette, accent) {
         val colors = sourcePalette.ifEmpty { albumFlowPalette(bitmap) }
@@ -103,12 +104,14 @@ internal fun HomeFlowingBackground(bitmap: Bitmap, phase: () -> Float, blurPerce
         ) }
         onDrawBehind {
             val now = phase()
+            val beat = (musicPulse?.value ?: 0f).coerceIn(0f, 1f)
             brushes.forEachIndexed { index, brush ->
                 val angle = now + index * (PI / 2).toFloat()
-                val x = size.width * (.5f + .30f * sin(angle) + .14f * sin(2f * angle + index * .7f))
-                val y = size.height * (.5f + .32f * cos(angle) + .12f * sin(3f * angle))
+                val x = size.width * (.5f + .30f * sin(angle) + .14f * sin(2f * angle + index * .7f) + .012f * beat * cos(angle))
+                val y = size.height * (.5f + .32f * cos(angle) + .12f * sin(3f * angle) + .008f * beat * sin(angle))
                 translate(left = x, top = y) {
-                    scale(1f + .20f * cos(2f * angle), 1f + .20f * sin(3f * angle), pivot = Offset.Zero) {
+                    scale(1f + .20f * cos(2f * angle) + .07f * beat,
+                        1f + .20f * sin(3f * angle) + .05f * beat, pivot = Offset.Zero) {
                         drawCircle(brush, radius = radius, center = Offset.Zero)
                     }
                 }

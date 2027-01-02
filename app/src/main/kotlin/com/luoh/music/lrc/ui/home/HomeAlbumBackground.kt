@@ -178,6 +178,7 @@ internal fun HomeAlbumBackground(
     continuousMotion: Boolean = true,
     blurPercent: Int = HomeLyricsPrefs.DEFAULT_ALBUM_BACKGROUND_BLUR,
     flowing: Boolean = false,
+    musicPulse: State<Float>? = null,
 ) {
     val cover = state.snapshot.cover
     val hasCover = cover != null && !cover.isRecycled
@@ -221,6 +222,7 @@ internal fun HomeAlbumBackground(
             blurPercent = blurPercent,
             flowing = flowing,
             sourcePalette = prepared.palette,
+            musicPulse = musicPulse,
         )
         if (hasCover) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = topAlpha),
@@ -275,6 +277,7 @@ internal fun HomeAlbumArtwork(
     blurPercent: Int = HomeLyricsPrefs.DEFAULT_ALBUM_BACKGROUND_BLUR,
     flowing: Boolean = false,
     sourcePalette: List<Color> = emptyList(),
+    musicPulse: State<Float>? = null,
 ) {
     var layers by remember { mutableStateOf(AlbumArtworkLayers(bitmap, palette = sourcePalette)) }
     val flowAmount = animateFloatAsState(if (flowing) 1f else 0f,
@@ -307,30 +310,33 @@ internal fun HomeAlbumArtwork(
     val displayed = layers
     Box(modifier) {
         displayed.previous?.takeUnless { it.isRecycled }?.let {
-            AlbumArtworkImage(it, phase, flowAmount, blurPercent, displayed.previousPalette) { 1f }
+            AlbumArtworkImage(it, phase, flowAmount, blurPercent, displayed.previousPalette, musicPulse) { 1f }
         }
         displayed.current?.takeUnless { it.isRecycled }?.let {
-            AlbumArtworkImage(it, phase, flowAmount, blurPercent, displayed.palette) { displayed.reveal.value }
+            AlbumArtworkImage(it, phase, flowAmount, blurPercent, displayed.palette, musicPulse) { displayed.reveal.value }
         }
     }
 }
 
 @Composable
 private fun AlbumArtworkImage(bitmap: Bitmap, phase: () -> Float, flowAmount: State<Float>,
-    blurPercent: Int, palette: List<Color>, opacity: () -> Float) {
+    blurPercent: Int, palette: List<Color>, musicPulse: State<Float>?, opacity: () -> Float) {
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacity() }) {
         Image(remember(bitmap) { bitmap.asImageBitmap() }, contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 val position = phase()
                 val flow = flowAmount.value
-                scaleX = 1.1f + .025f * sin(position) + flow * (.42f + .06f * sin(position * 2f))
+                val beat = (musicPulse?.value ?: 0f).coerceIn(0f, 1f)
+                scaleX = 1.1f + .025f * sin(position) + flow * (.42f + .06f * sin(position * 2f) + .04f * beat)
                 scaleY = scaleX
-                translationX = size.width * (.015f * cos(position) + flow * .055f * sin(position * 2f))
-                translationY = size.height * (.015f * sin(position) + flow * .055f * cos(position * 3f))
+                translationX = size.width * (.015f * cos(position) + flow * (.055f * sin(position * 2f) + .006f * beat * cos(position * 5f)))
+                translationY = size.height * (.015f * sin(position) + flow * (.055f * cos(position * 3f) + .004f * beat * sin(position * 4f)))
                 rotationZ = flow * 7f * sin(position)
             })
         HomeFlowingBackground(bitmap, phase, blurPercent,
-            Modifier.fillMaxSize().graphicsLayer { alpha = flowAmount.value * .65f }, palette)
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = flowAmount.value * (.65f + .10f * (musicPulse?.value ?: 0f))
+            }, palette, musicPulse)
     }
 }

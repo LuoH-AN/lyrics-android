@@ -86,6 +86,7 @@ internal fun ComposeHomeScreen(
     var backgroundEnabled by remember(context) { mutableStateOf(HomeLyricsPrefs.albumBackground(context)) }
     var backgroundBlur by remember(context) { mutableIntStateOf(HomeLyricsPrefs.albumBackgroundBlur(context)) }
     var flowingBackground by remember(context) { mutableStateOf(HomeLyricsPrefs.flowingBackground(context)) }
+    var musicReactiveBackground by remember(context) { mutableStateOf(HomeLyricsPrefs.musicReactiveBackground(context)) }
     var focusPosition by remember(context) { mutableIntStateOf(HomeLyricsPrefs.focusPosition(context)) }
     var coverShape by remember(context) { mutableStateOf(HomeLyricsPrefs.coverShape(context)) }
     var appearance by remember(context) { mutableStateOf(HomeLyricsPrefs.appearance(context)) }
@@ -116,6 +117,8 @@ internal fun ComposeHomeScreen(
                 backgroundBlur = HomeLyricsPrefs.albumBackgroundBlur(context)
             if (key == HomeLyricsPrefs.KEY_FLOWING_BACKGROUND || key == null)
                 flowingBackground = HomeLyricsPrefs.flowingBackground(context)
+            if (key == HomeLyricsPrefs.KEY_MUSIC_REACTIVE_BACKGROUND || key == null)
+                musicReactiveBackground = HomeLyricsPrefs.musicReactiveBackground(context)
             if (key == HomeLyricsPrefs.KEY_FOCUS_POSITION || key == null)
                 focusPosition = HomeLyricsPrefs.focusPosition(context)
             if (key == HomeLyricsPrefs.KEY_COVER_SHAPE || key == null)
@@ -136,6 +139,9 @@ internal fun ComposeHomeScreen(
     var draggedDock by remember { mutableStateOf<Float?>(null) }
     var playerSize by remember { mutableStateOf(IntSize.Zero) }
     val policy = LocalAgoraMotionPolicy.current
+    val musicPulse = rememberHomeMusicPulse(backgroundEnabled && flowingBackground && musicReactiveBackground &&
+        state.snapshot.cover?.let { !it.isRecycled } == true,
+        state.presentationActive && !state.gateVisible, state.playing)
     val popPlayback = if (!state.gateVisible && displayMode == HomeLyricsPrefs.POP && state.document.timed && state.document.lines.isNotEmpty())
         rememberPopPlayback(state, popStyle) else null
     val darkAlbumBackground = backgroundEnabled && state.snapshot.cover?.let { !it.isRecycled } == true
@@ -157,6 +163,7 @@ internal fun ComposeHomeScreen(
             continuousMotion = flowingBackground,
             blurPercent = backgroundBlur,
             flowing = flowingBackground,
+            musicPulse = musicPulse,
         )
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             val landscape = maxWidth > maxHeight

@@ -1,6 +1,12 @@
 package com.luoh.music.lrc.ui.settings
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,6 +55,7 @@ import com.luoh.music.lrc.ui.icons.filled.FormatSize
 import com.luoh.music.lrc.ui.icons.filled.Layers
 import com.luoh.music.lrc.ui.icons.filled.Lyrics
 import com.luoh.music.lrc.ui.icons.filled.MotionPhotosOff
+import com.luoh.music.lrc.ui.icons.filled.MusicNote
 import com.luoh.music.lrc.ui.icons.filled.SettingsBrightness
 import com.luoh.music.lrc.ui.icons.filled.Speed
 import com.luoh.music.lrc.ui.icons.filled.Style
@@ -68,6 +75,11 @@ internal fun HomeAlignmentSettings(
     val albumBackground = remember(revision) { HomeLyricsPrefs.albumBackground(context) }
     val albumBackgroundBlur = remember(revision) { HomeLyricsPrefs.albumBackgroundBlur(context) }
     val flowingBackground = remember(revision) { HomeLyricsPrefs.flowingBackground(context) }
+    val musicReactiveBackground = remember(revision) { HomeLyricsPrefs.musicReactiveBackground(context) }
+    val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) HomeLyricsPrefs.saveMusicReactiveBackground(context, true)
+        else Toast.makeText(context, R.string.music_reactive_permission_required, Toast.LENGTH_SHORT).show()
+    }
     val focusPosition = remember(revision) { HomeLyricsPrefs.focusPosition(context) }
     val coverShape = remember(revision) { HomeLyricsPrefs.coverShape(context) }
     val appearance = remember(revision) { HomeLyricsPrefs.appearance(context) }
@@ -133,6 +145,22 @@ internal fun HomeAlignmentSettings(
                         icon = Icons.Default.BlurOn,
                         checked = flowingBackground,
                     ) { HomeLyricsPrefs.saveFlowingBackground(context, it) }
+                }
+                if (flowingBackground) {
+                    add {
+                        SettingsSwitchItem(
+                            title = context.getString(R.string.music_reactive_background),
+                            icon = Icons.Default.MusicNote,
+                            checked = musicReactiveBackground,
+                        ) { enabled ->
+                            if (!enabled || ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                                HomeLyricsPrefs.saveMusicReactiveBackground(context, enabled)
+                            else {
+                                Toast.makeText(context, R.string.music_reactive_permission_hint, Toast.LENGTH_LONG).show()
+                                audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    }
                 }
                 add {
                     SettingsSliderItem(

@@ -21,6 +21,7 @@ object HomeLyricsPrefs {
     const val KEY_ALBUM_BACKGROUND = "album_background"
     const val KEY_ALBUM_BACKGROUND_BLUR = "album_background_blur"
     const val KEY_FLOWING_BACKGROUND = "flowing_background"
+    const val KEY_MUSIC_REACTIVE_BACKGROUND = "music_reactive_background"
     const val KEY_FOCUS_POSITION = "focus_position_percent"
     const val DEFAULT_FOCUS_POSITION = 50
     const val DEFAULT_ALBUM_BACKGROUND_BLUR = 50
@@ -103,6 +104,14 @@ object HomeLyricsPrefs {
     fun saveFlowingBackground(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_FLOWING_BACKGROUND, enabled).apply()
+    }
+
+    fun musicReactiveBackground(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MUSIC_REACTIVE_BACKGROUND, false)
+
+    fun saveMusicReactiveBackground(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_MUSIC_REACTIVE_BACKGROUND, enabled).apply()
     }
 
     fun focusPosition(context: Context): Int =
